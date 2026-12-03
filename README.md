@@ -53,6 +53,24 @@ and the next brief shows what moved. Three rules the study had no data for
 appear as "watch" items labelled "not measured by the study"; they never
 trigger a warning or a Solana record on their own.
 
+**Repeat winners in this token.** Each brief asks the sister product
+[Repeat Winners](https://repeat-winners-production.up.railway.app/)
+(`GET /api/token/<mint>`) which wallets on its list (wallets that won on several
+Solana meme tokens) hold or recently traded the token, how much each bought or
+sold over the last 24 hours and 7 days, and whether any carry its automatic
+"possible insider" marker. Two watch items, labelled "not measured by the
+study" like the ones above, can come from it: "Repeat winners selling" and
+"Possible insiders selling" (a wallet sold at least $10 more than it bought over
+7 days; smaller amounts are treated as dust). They never trigger a warning or a
+Solana record on their own. Every figure carries a receipt of the Repeat Winners
+response (URL, fetch time, SHA-256) and of the CoinGecko wallet-trades response
+behind it, and links to the token on Repeat Winners. The request times out after
+4 seconds and is kept in memory for 10 minutes (2 minutes after a failure); if
+the service is down or slow the brief says "Repeat Winners not available" and
+carries on. `REPEAT_WINNERS_URL` changes the address (default: the production
+URL). The same section appears in the text brief and the MCP `brief_token`
+answer. The scheduled watchlist check does not call it.
+
 **Price after each warning.** The public warnings page shows the token's price
 change since each warning, in dollars and against SOL, from the last hourly
 close before the warning (CoinGecko on-chain hourly candles for the token,
@@ -64,7 +82,8 @@ parameter from the address bar. Wallet Hindsight links here.
 
 **MCP tools:** `brief_token`, `watch_tokens`, `unwatch_token`,
 `check_watchlist`, `list_warnings` (optionally with price after),
-`verify_warning`, `explain_rule`.
+`verify_warning`, `explain_rule` (also explains `repeat_winners_selling` and
+`possible_insiders_selling`).
 
 ## Telegram alerts (optional)
 
