@@ -7,3 +7,9 @@ node_modules/
 .cache/
 data/raw/
 *.log
+
+# Sentinel local state and wallets
+data/watchlist.json
+data/warnings/
+*.wallet.json
+wallets/

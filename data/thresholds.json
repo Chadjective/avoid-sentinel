@@ -1,0 +1,57 @@
+{
+ "version": 1,
+ "asOf": "2026-12-03",
+ "source": "long-tail-ledger signal study (data/results/signals.json)",
+ "attribution": "Data provided by CoinGecko (https://www.coingecko.com/en/api)",
+ "leadDays": 7,
+ "windowDays": 14,
+ "minSeparation": 0.25,
+ "notUsed": [
+  {
+   "key": "volume_trend_7d",
+   "label": "Trading volume, last 7 days against the 7 before",
+   "hitRate": 0.6812,
+   "falseAlarmRate": 0.5303,
+   "reason": "does not separate collapses from healthy tokens well enough"
+  }
+ ],
+ "liquidity": "Not studied: CoinGecko liquidity events reach back only to late June 2026, after most collapses in the data. Sentinel reports recent removals as a fact without a threshold.",
+ "rules": {
+  "price_vs_sol_14d": {
+   "label": "Price move against SOL over 14 days",
+   "fireWhen": "below -0.1664",
+   "threshold": -0.1664,
+   "direction": "below",
+   "hitRate": 0.6284,
+   "falseAlarmRate": 0.2799,
+   "cases": {
+    "collapsed": 2045,
+    "control": 593
+   }
+  },
+  "from_peak_so_far": {
+   "label": "Price compared with its highest price so far",
+   "fireWhen": "below -0.7778",
+   "threshold": -0.7778,
+   "direction": "below",
+   "hitRate": 0.6317,
+   "falseAlarmRate": 0.1589,
+   "cases": {
+    "collapsed": 2892,
+    "control": 604
+   }
+  },
+  "holders_14d": {
+   "label": "Holder count change over 14 days",
+   "fireWhen": "below -0.0087",
+   "threshold": -0.0087,
+   "direction": "below",
+   "hitRate": 0.4503,
+   "falseAlarmRate": 0.1698,
+   "cases": {
+    "collapsed": 191,
+    "control": 106
+   }
+  }
+ }
+}
