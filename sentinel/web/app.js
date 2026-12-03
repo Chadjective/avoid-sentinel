@@ -21,7 +21,7 @@ function fmtNumber(v, unit) {
   if (unit === "ratio") return (v * 100).toFixed(1) + "%";
   return v.toLocaleString("en-US", { maximumFractionDigits: 2 });
 }
-const pct = (x) => (x === null || x === undefined ? "—" : (x * 100 >= 0 ? "+" : "") + (x * 100).toFixed(0) + "%");
+const pct = (x) => { if (x === null || x === undefined) return "—"; const v = x * 100; return (v >= 0 ? "+" : "") + v.toFixed(Math.abs(v) < 10 ? 1 : 0) + "%"; };
 const when = (iso) => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 
 async function api(path) {
