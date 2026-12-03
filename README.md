@@ -2,7 +2,7 @@
 
 An agent that watches a holder's Solana meme tokens, writes sourced briefs, and
 records each warning's fingerprint on Solana. Built for CoinGecko's Long Tail
-hackathon (AI Agents track). Work in progress.
+hackathon (AI Agents track). Live: https://avoid-sentinel-production.up.railway.app/
 
 ## Using Sentinel
 
