@@ -6,6 +6,7 @@ import { CoinGecko } from "../../engine/src/coingecko.js";
 import { AvoidClient } from "../../engine/src/avoid.js";
 import { DiskCache } from "../../engine/src/cache.js";
 import { loadThresholds } from "./signals.js";
+import { DEFAULT_REPEAT_WINNERS_URL, RepeatWinnersClient } from "./repeatWinners.js";
 
 export function settings(cwd = process.cwd()) {
   const file = join(cwd, ".env");
@@ -17,6 +18,7 @@ export function settings(cwd = process.cwd()) {
     walletSecret: env.SENTINEL_WALLET_SECRET || (env.SENTINEL_WALLET_PATH && existsSync(env.SENTINEL_WALLET_PATH) ? readFileSync(env.SENTINEL_WALLET_PATH, "utf8") : null),
     dataDir: env.SENTINEL_DATA_DIR || join(cwd, "data"),
     avoidSiteUrl: env.AVOID_API_BASE || "https://avoid.net",
+    repeatWinnersUrl: env.REPEAT_WINNERS_URL || DEFAULT_REPEAT_WINNERS_URL,
   };
 }
 
@@ -28,5 +30,6 @@ export function clients(cwd = process.cwd()) {
     cg: new CoinGecko({ apiKey, baseUrl: config.coingeckoBaseUrl, cache }),
     avoid: new AvoidClient({ baseUrl: config.avoidApiBase, cache }),
     thresholds: loadThresholds(join(cwd, "data/thresholds.json")),
+    repeatWinners: new RepeatWinnersClient({ baseUrl: settings(cwd).repeatWinnersUrl }),
   };
 }

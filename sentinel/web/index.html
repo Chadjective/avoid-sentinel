@@ -22,7 +22,9 @@
     <a href="#/warnings" data-route="warnings">Warnings</a>
     <a href="#/about" data-route="about">How it works</a>
   </nav>
-  <button class="av-theme-toggle" data-theme-toggle aria-label="Switch light or dark">◐</button>
+  <button class="av-theme-toggle" data-theme-toggle aria-label="Switch light or dark" title="Light / dark">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+  </button>
 </div></header>
 
 <main id="app" class="av-main">
@@ -73,6 +75,7 @@
         <li><b>Measured warning signs:</b> thresholds come from <a href="https://long-tail-ledger-production.up.railway.app/">Long Tail Ledger</a>'s study of 3,826 Solana meme tokens. Each shows how often it fired in the 14 days ending a week before a collapse, and how often it fired on tokens that never collapsed.</li>
         <li><b>Largest sellers and buyers:</b> the wallets CoinGecko reports with the most sold and bought in this token, with any label CoinGecko gives them. Listing a wallet says nothing about who owns it or why it traded.</li>
         <li><b>Change since the last check:</b> holders, top-10 share, liquidity and price against Sentinel's previous look (kept for up to 24 hours). Liquidity pulled, supply concentrating and the developer wallet's share falling show as "watch" items. The study had no data for them, so they never trigger a warning on their own.</li>
+        <li><b>Repeat winners in this token:</b> from <a href="https://repeat-winners-production.up.railway.app/">Repeat Winners</a>, which wallets that won on several meme tokens hold or recently traded it, how much each bought or sold over the last 24 hours and 7 days, and whether any carry its automatic "possible insider" marker. "Repeat winners selling" and "Possible insiders selling" show as watch items: the study had no data for them, so they never trigger a warning on their own. If Repeat Winners does not answer within a few seconds, the brief says so and carries on.</li>
         <li><b>AVOID.NET:</b> the token's page, trust score and any event dated in the last 30 days.</li>
       </ul>
       <h2>When Sentinel warns</h2>

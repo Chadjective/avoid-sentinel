@@ -11,6 +11,7 @@ import { addDays, dayOf } from "../../engine/src/dates.js";
 import { evaluateSignals, type SignalResult, type Thresholds } from "./signals.js";
 import { avoidEventKey, avoidEventReason, pct, signalReason } from "./wording.js";
 import type { Changes, Snapshot } from "./compare.js";
+import type { RepeatWinnersClient, RepeatWinnersOut } from "./repeatWinners.js";
 
 export type Decision = "quiet" | "brief" | "warning";
 export interface Brief {
@@ -29,6 +30,11 @@ export interface Brief {
   mainPool: { address: string; name: string | null; receipt: Receipt } | null;
   /** Change since Sentinel last looked at this token (filled in by attachChanges). */
   changes: Changes | null;
+  /**
+   * Repeat Winners' view of this token (null when not asked for). Its watch items
+   * are not measured by the study and never trigger a warning on their own.
+   */
+  repeatWinners: RepeatWinnersOut | null;
   priceSource: "coingecko_market_chart" | "onchain_ohlcv" | null;
   receipts: Receipt[];
 }
@@ -47,12 +53,14 @@ async function soft<T>(p: Promise<Sourced<T>>): Promise<Sourced<T> | null> {
   try { return await p; } catch (e) { if (e instanceof HttpError && (e.status === 400 || e.status === 404)) return null; throw e; }
 }
 
-export async function buildBrief(cg: CoinGecko, avoid: AvoidClient, mint: string, opts: { thresholds: Thresholds | null; now?: () => number; avoidSiteUrl?: string; recentDays?: number }): Promise<Brief> {
+export async function buildBrief(cg: CoinGecko, avoid: AvoidClient, mint: string, opts: { thresholds: Thresholds | null; now?: () => number; avoidSiteUrl?: string; recentDays?: number; repeatWinners?: RepeatWinnersClient }): Promise<Brief> {
   const now = opts.now ?? Date.now;
   const today = dayOf(now());
   const receipts = new Map<string, Receipt>();
   const keep = <T>(s: Sourced<T> | null) => { if (s) receipts.set(s.receipt.id, s.receipt); return s; };
   const facts: Fact[] = [];
+  // Asked first and awaited last: it runs alongside the CoinGecko calls and never throws.
+  const rwPending = opts.repeatWinners?.forToken(mint) ?? null;
   const fact = (s: Sourced<any> | null, key: string, label: string, path: (string | number)[], unit?: string, num = false) => {
     if (!s) return;
     const raw = resolvePath(s.data, path);
@@ -150,11 +158,14 @@ export async function buildBrief(cg: CoinGecko, avoid: AvoidClient, mint: string
   for (const s of signals.filter((s) => s.fired)) reasonItems.push({ rule: s.key, text: signalReason(s), value: s.value, threshold: s.threshold ? { threshold: s.threshold.threshold, direction: s.threshold.direction } : null });
   for (const e of avoidOut?.recentEvents ?? []) reasonItems.push({ rule: avoidEventKey(e.date, e.event), text: avoidEventReason(e.date, e.event), value: null, threshold: null });
   const reasons = reasonItems.map((r) => r.text);
-  const decision: Decision = reasons.length ? "warning" : risks.length ? "brief" : "quiet";
+  const repeatWinners = rwPending ? await rwPending : null;
+  if (repeatWinners?.available) for (const r of repeatWinners.receipts) receipts.set(r.id, r);
+  // Repeat Winners watch items can make a quiet brief "risks noted"; they never make a warning.
+  const decision: Decision = reasons.length ? "warning" : risks.length || (repeatWinners?.available && repeatWinners.watch.length) ? "brief" : "quiet";
 
   return {
     token: { mint, name: attr?.name ?? null, symbol: attr?.symbol ?? null, coingeckoId },
-    asOf: new Date(now()).toISOString(), facts, risks, signals, avoid: avoidOut, decision, reasonItems, reasons, traders, mainPool, changes: null, priceSource,
+    asOf: new Date(now()).toISOString(), facts, risks, signals, avoid: avoidOut, decision, reasonItems, reasons, traders, mainPool, changes: null, repeatWinners, priceSource,
     receipts: [...receipts.values()],
   };
 }

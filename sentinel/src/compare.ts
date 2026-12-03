@@ -35,7 +35,7 @@ export type FigureKey = keyof typeof FIGURES;
 export interface Snapshot { at: string; pool: string | null; figures: Partial<Record<FigureKey, { value: number; receipt: Receipt }>> }
 
 export interface Change { key: FigureKey; label: string; from: number; to: number; change: number; unit: string; text: string; receipts: Receipt[] }
-export interface WatchItem { rule: string; label: string; text: string; cutoff: string; receipts: Receipt[] }
+export interface WatchItem { rule: string; label: string; text: string; cutoff: string; receipts: Receipt[]; /** Where to read more (e.g. the token on Repeat Winners). */ link?: string }
 export interface Changes { since: string; changes: Change[]; watch: WatchItem[]; note?: string }
 
 /**

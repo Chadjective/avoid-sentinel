@@ -44,3 +44,7 @@ td .muted { font-size: 12px; }
 code { word-break: break-all; }
 .prose ul { padding-left: 20px; }
 .prose li { margin: 6px 0; }
+
+/* Repeat Winners section */
+.rw-stats { margin: 10px 0; }
+.rw-stats .num small { font-size: 0.6em; color: var(--c-text-muted); }

@@ -42,6 +42,16 @@ export function renderBrief(b: Brief): string {
       for (const w of b.changes.watch) L.push(`  ~ ${w.label}: ${w.text}. Sentinel's cut-off: ${w.cutoff}. ${w.receipts.map((r) => tag(r.id)).join("")}`);
     }
   } else L.push("", "Change since the last check: none yet (Sentinel has not looked at this token in the past 1 to 24 hours).");
+  const rw = b.repeatWinners;
+  if (rw && rw.available) {
+    L.push("", `Repeat Winners (wallets that won on several meme tokens; not measured by the study, never triggers a warning on its own): ${rw.url}`);
+    L.push(`  ${rw.matched} of ${rw.listSize ?? "?"} repeat-winner wallets hold or recently traded this token; ${rw.holding} hold it now; ${rw.checked} had their last 7 days of trades read; ${rw.possibleInsiders} carry a "possible insider" marker. ${tag(rw.receipt.id)}`);
+    for (const w of rw.watch) L.push(`  ~ Watch, not measured by the study: ${w.label}: ${w.text} Cut-off: ${w.cutoff}. ${w.receipts.map((r) => tag(r.id)).join("")}`);
+    for (const w of rw.wallets) {
+      const net = (v: number | null) => (v === null ? "not read" : Math.abs(v) < 0.01 ? "even" : `${v < 0 ? "sold" : "bought"} ${money(Math.abs(v))} net`);
+      L.push(`  ${short(w.address)}${w.rank !== null ? ` #${w.rank}` : ""}${w.holdsNow ? `  holds ${money(w.holdingUsd)}` : ""}  7 days: ${net(w.net7dUsd)}${w.net7dPartial ? " (newest 300 trades)" : ""}  24 hours: ${net(w.net24hUsd)}${w.possibleInsider ? "  possible-insider marker" : ""} ${w.receipts.map((r) => tag(r.id)).join("")}  ${w.url}`);
+    }
+  } else if (rw) L.push("", `Repeat Winners not available${rw.reason ? ` (${rw.reason})` : ""}. ${rw.url}`);
   if (b.traders) {
     const row = (t: (typeof b.traders.sellers)[number]) => `  ${short(t.address)}  ${t.label ?? t.name ?? "no label"}${t.type ? ` (${t.type})` : ""}  sold ${money(t.soldUsd)}, bought ${money(t.boughtUsd)}, realized ${money(t.realizedPnlUsd)} ${tag(t.receipt.id)}  ${REPEAT_WINNERS}${t.address}`;
     L.push("", "Largest sellers (total sold in USD, as CoinGecko reports for this token):");

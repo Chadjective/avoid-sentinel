@@ -25,8 +25,8 @@ const fail = (m: string) => { console.error(m); process.exit(1); };
 if (cmd === "brief") {
   const mint = args.find((a) => !a.startsWith("--")) ?? fail("Usage: npm run brief -- <token address>");
   if (!MINT.test(mint!)) fail("That is not a Solana token address.");
-  const { cg, avoid, thresholds } = clients();
-  const b = attachChanges(new SnapshotStore(s.dataDir), await buildBrief(cg, avoid, mint!, { thresholds, avoidSiteUrl: s.avoidSiteUrl }));
+  const { cg, avoid, thresholds, repeatWinners } = clients();
+  const b = attachChanges(new SnapshotStore(s.dataDir), await buildBrief(cg, avoid, mint!, { thresholds, avoidSiteUrl: s.avoidSiteUrl, repeatWinners }));
   console.log(args.includes("--json") ? JSON.stringify(b, null, 1) : renderBrief(b));
 } else if (cmd === "watch") {
   const wl = new Watchlist(s.dataDir);

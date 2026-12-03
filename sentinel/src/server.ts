@@ -10,6 +10,7 @@
  * to watch), SENTINEL_CHECK_HOURS (default 6), SOLANA_CLUSTER, SOLANA_RPC_URL,
  * SENTINEL_WALLET_SECRET. With no wallet secret, warnings are kept but not recorded.
  * Optional: TELEGRAM_BOT_TOKEN + TELEGRAM_CHAT_ID post each new warning to a chat.
+ * REPEAT_WINNERS_URL changes where briefs read the Repeat Winners feed from.
  */
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { existsSync, readFileSync, statSync } from "node:fs";
@@ -34,7 +35,7 @@ const SKIP_HOLDINGS = new Set([
 ]);
 const PUBLIC_DIR = fileURLToPath(new URL("../web/", import.meta.url));
 const s = settings();
-const { cg, avoid, thresholds } = clients();
+const { cg, avoid, thresholds, repeatWinners } = clients();
 const wl = new Watchlist(s.dataDir);
 const snapshots = new SnapshotStore(s.dataDir);
 const outcomes = new Outcomes(cg);
@@ -85,7 +86,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     const mint = url.searchParams.get("mint") ?? "";
     if (!MINT.test(mint)) return send(res, 400, { error: "Give a Solana token address." });
     if (!allowed(clientIp(req), 30)) return send(res, 429, { error: "Too many briefs this hour. Try again later." });
-    const b = await buildBrief(cg, avoid, mint, { thresholds, avoidSiteUrl: s.avoidSiteUrl });
+    const b = await buildBrief(cg, avoid, mint, { thresholds, avoidSiteUrl: s.avoidSiteUrl, repeatWinners });
     if (!b.token.name && !b.facts.length) return send(res, 404, { error: "CoinGecko has no on-chain data for that address." });
     attachChanges(snapshots, b);
     return send(res, 200, b, { "cache-control": "private, max-age=60" });

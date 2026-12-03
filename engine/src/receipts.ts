@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-export type Source = "coingecko" | "avoid";
+export type Source = "coingecko" | "avoid" | "repeat_winners";
 
 /**
  * Where a piece of data came from: the request (never including a key), when
