@@ -9,6 +9,7 @@
  * volume in production), SENTINEL_WATCHLIST (comma-separated token addresses
  * to watch), SENTINEL_CHECK_HOURS (default 6), SOLANA_CLUSTER, SOLANA_RPC_URL,
  * SENTINEL_WALLET_SECRET. With no wallet secret, warnings are kept but not recorded.
+ * Optional: TELEGRAM_BOT_TOKEN + TELEGRAM_CHAT_ID post each new warning to a chat.
  */
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { existsSync, readFileSync, statSync } from "node:fs";
@@ -18,6 +19,9 @@ import { buildBrief } from "./brief.js";
 import { Watchlist, runCheck } from "./watchlist.js";
 import { fingerprint, keypairFromSecret } from "./record.js";
 import { clients, settings } from "./settings.js";
+import { attachChanges, SnapshotStore } from "./compare.js";
+import { Outcomes } from "./outcomes.js";
+import { postToTelegram, telegramConfig } from "./telegram.js";
 import { HttpError } from "../../engine/src/http.js";
 
 const MINT = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
@@ -32,6 +36,9 @@ const PUBLIC_DIR = fileURLToPath(new URL("../web/", import.meta.url));
 const s = settings();
 const { cg, avoid, thresholds } = clients();
 const wl = new Watchlist(s.dataDir);
+const snapshots = new SnapshotStore(s.dataDir);
+const outcomes = new Outcomes(cg);
+const telegram = telegramConfig(process.env);
 const port = Number(process.env.PORT ?? 3000);
 const checkHours = Number(process.env.SENTINEL_CHECK_HOURS ?? 6);
 const walletAddress = s.walletSecret ? keypairFromSecret(s.walletSecret).publicKey.toBase58() : null;
@@ -80,6 +87,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     if (!allowed(clientIp(req), 30)) return send(res, 429, { error: "Too many briefs this hour. Try again later." });
     const b = await buildBrief(cg, avoid, mint, { thresholds, avoidSiteUrl: s.avoidSiteUrl });
     if (!b.token.name && !b.facts.length) return send(res, 404, { error: "CoinGecko has no on-chain data for that address." });
+    attachChanges(snapshots, b);
     return send(res, 200, b, { "cache-control": "private, max-age=60" });
   }
 
@@ -104,6 +112,12 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     return send(res, 200, list.map((w) => ({ fingerprint: w.fingerprint, mint: w.warning.mint, symbol: w.warning.symbol, issuedAt: w.warning.issuedAt, reasons: w.warning.reasons, solana: w.record ? { signature: w.record.signature, cluster: w.record.cluster, explorerUrl: w.record.explorerUrl, memo: w.record.memo } : null })), { "cache-control": "public, max-age=60" });
   }
 
+  if (p === "/api/outcomes") {
+    if (!allowed(clientIp(req), 60)) return send(res, 429, { error: "Too many requests this hour." });
+    const list = wl.warnings().sort((a, b) => b.warning.issuedAt.localeCompare(a.warning.issuedAt));
+    return send(res, 200, await outcomes.forWarnings(list), { "cache-control": "public, max-age=600" });
+  }
+
   const one = p.match(/^\/api\/warnings\/([0-9a-f]{64})$/);
   if (one) {
     const w = wl.warnings().find((x) => x.fingerprint === one[1]);
@@ -122,7 +136,7 @@ createServer((req, res) => {
     console.error("request failed:", req.url, err instanceof HttpError ? `${err.status} ${err.url}` : err);
     if (!res.headersSent) send(res, status, { error: status === 404 ? "Not found at CoinGecko." : "Data source error. Try again shortly." });
   });
-}).listen(port, () => console.log(`Sentinel listening on ${port}; cluster ${s.cluster}; recording ${walletAddress ? "on (" + walletAddress + ")" : "off"}; watching ${wl.list().length}`));
+}).listen(port, () => console.log(`Sentinel listening on ${port}; cluster ${s.cluster}; recording ${walletAddress ? "on (" + walletAddress + ")" : "off"}; watching ${wl.list().length}; telegram ${telegram ? "on" : "off"}`));
 
 // ---- Scheduled check ----
 let running = false;
@@ -131,7 +145,7 @@ async function scheduledCheck() {
   running = true;
   const started = Date.now();
   try {
-    const r = await runCheck({ cg, avoid, thresholds, watchlist: wl, record: !!s.walletSecret, solana: { rpcUrl: s.rpcUrl, cluster: s.cluster, walletSecret: s.walletSecret }, avoidSiteUrl: s.avoidSiteUrl });
+    const r = await runCheck({ cg, avoid, thresholds, watchlist: wl, record: !!s.walletSecret, solana: { rpcUrl: s.rpcUrl, cluster: s.cluster, walletSecret: s.walletSecret }, avoidSiteUrl: s.avoidSiteUrl, notify: telegram ? (w) => postToTelegram(w, telegram) : undefined });
     const counts = r.briefs.reduce<Record<string, number>>((m, b) => ((m[b.decision] = (m[b.decision] ?? 0) + 1), m), {});
     console.log(`check done in ${Math.round((Date.now() - started) / 1000)}s: ${JSON.stringify(counts)}; new warnings ${r.issued.length}`);
     for (const w of r.issued) console.log(`  warning ${w.fingerprint.slice(0, 16)} ${w.warning.symbol}: ${w.record?.explorerUrl ?? w.recordError ?? "not recorded"}`);

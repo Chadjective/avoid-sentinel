@@ -14,6 +14,8 @@ import { renderBrief } from "./render.js";
 import { Watchlist, runCheck } from "./watchlist.js";
 import { keypairFromSecret, verifyOnSolana } from "./record.js";
 import { clients, settings } from "./settings.js";
+import { attachChanges, SnapshotStore } from "./compare.js";
+import { postToTelegram, telegramConfig } from "./telegram.js";
 
 const MINT = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 const [cmd, ...args] = process.argv.slice(2);
@@ -24,7 +26,7 @@ if (cmd === "brief") {
   const mint = args.find((a) => !a.startsWith("--")) ?? fail("Usage: npm run brief -- <token address>");
   if (!MINT.test(mint!)) fail("That is not a Solana token address.");
   const { cg, avoid, thresholds } = clients();
-  const b = await buildBrief(cg, avoid, mint!, { thresholds, avoidSiteUrl: s.avoidSiteUrl });
+  const b = attachChanges(new SnapshotStore(s.dataDir), await buildBrief(cg, avoid, mint!, { thresholds, avoidSiteUrl: s.avoidSiteUrl }));
   console.log(args.includes("--json") ? JSON.stringify(b, null, 1) : renderBrief(b));
 } else if (cmd === "watch") {
   const wl = new Watchlist(s.dataDir);
@@ -36,7 +38,9 @@ if (cmd === "brief") {
     const { cg, avoid, thresholds } = clients();
     const record = rest.includes("--record");
     if (record && !s.walletSecret) fail("--record needs SENTINEL_WALLET_SECRET (or SENTINEL_WALLET_PATH) in the environment.");
-    const r = await runCheck({ cg, avoid, thresholds, watchlist: wl, record, solana: { rpcUrl: s.rpcUrl, cluster: s.cluster, walletSecret: s.walletSecret }, avoidSiteUrl: s.avoidSiteUrl });
+    // Telegram alerts go out only with --record, the same runs that write to Solana.
+    const tg = record ? telegramConfig(process.env) : null;
+    const r = await runCheck({ cg, avoid, thresholds, watchlist: wl, record, solana: { rpcUrl: s.rpcUrl, cluster: s.cluster, walletSecret: s.walletSecret }, avoidSiteUrl: s.avoidSiteUrl, notify: tg ? (w) => postToTelegram(w, tg) : undefined });
     for (const b of r.briefs) console.log(`${b.decision.padEnd(8)} ${b.token.symbol ?? "?"} ${b.token.mint}${b.reasons.length ? "\n         " + b.reasons.join("\n         ") : ""}`);
     for (const w of r.issued) console.log(`\nNew warning ${w.fingerprint.slice(0, 16)}… for ${w.warning.symbol}: ${w.record ? w.record.explorerUrl : w.recordError ? "recording failed: " + w.recordError : "not recorded (run with --record)"}`);
   } else fail("Usage: npm run watch -- add <mint...> | list | remove <mint> | check [--record]");

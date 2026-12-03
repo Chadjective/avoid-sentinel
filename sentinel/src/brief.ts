@@ -9,6 +9,8 @@ import { resolvePath, type Fact, type Receipt, type Sourced } from "../../engine
 import { fromMarketChart, fromOhlcv, fromHoldersChart, type DailySeries } from "../../engine/src/series.js";
 import { addDays, dayOf } from "../../engine/src/dates.js";
 import { evaluateSignals, type SignalResult, type Thresholds } from "./signals.js";
+import { avoidEventKey, avoidEventReason, pct, signalReason } from "./wording.js";
+import type { Changes, Snapshot } from "./compare.js";
 
 export type Decision = "quiet" | "brief" | "warning";
 export interface Brief {
@@ -19,10 +21,23 @@ export interface Brief {
   signals: (SignalResult & { receipts: Receipt[] })[];
   avoid: { slug: string; url: string; trustScore: number | null; recentEvents: { date: string; event: string; source_url?: string }[]; receipt: Receipt } | null;
   decision: Decision;
+  /** Why this brief is a warning, one line per rule, with the rule key and figure behind it. */
+  reasonItems: ReasonItem[];
   reasons: string[];
+  /** The largest buyers and sellers CoinGecko reports for this token. */
+  traders: { sellers: Trader[]; buyers: Trader[]; receipts: Receipt[] } | null;
+  mainPool: { address: string; name: string | null; receipt: Receipt } | null;
+  /** Change since Sentinel last looked at this token (filled in by attachChanges). */
+  changes: Changes | null;
   priceSource: "coingecko_market_chart" | "onchain_ohlcv" | null;
   receipts: Receipt[];
 }
+
+export interface ReasonItem { rule: string; text: string; value: number | null; threshold: { threshold: number; direction: "below" | "above" } | null }
+export interface Trader { address: string; label: string | null; type: string | null; name: string | null; soldUsd: number | null; boughtUsd: number | null; realizedPnlUsd: number | null; sells: number | null; buys: number | null; receipt: Receipt }
+
+/** How many of the largest sellers and buyers a brief lists. */
+export const TRADERS_SHOWN = 5;
 
 /** AVOID.NET trust scores at or below this are shown as a risk flag. */
 export const LOW_TRUST = 30;
@@ -60,6 +75,20 @@ export async function buildBrief(cg: CoinGecko, avoid: AvoidClient, mint: string
 
   const pools = keep(await soft(cg.tokenPools(mint)));
   fact(pools, "top_pool_liquidity", "Liquidity in the largest pool", ["data", 0, "attributes", "reserve_in_usd"], "USD", true);
+  const pool0: any = pools ? resolvePath(pools.data, ["data", 0, "attributes"]) : null;
+  const mainPool: Brief["mainPool"] = pool0?.address ? { address: String(pool0.address), name: pool0.name ?? null, receipt: pools!.receipt } : null;
+
+  // Largest sellers and buyers, two requests sorted by CoinGecko (total sold, total bought in USD).
+  const toTrader = (x: any, receipt: Receipt): Trader => {
+    const n = (v: unknown) => (v === null || v === undefined || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
+    return { address: String(x.address), label: x.label || null, type: x.type || null, name: x.name || null, soldUsd: n(x.total_sell_usd), boughtUsd: n(x.total_buy_usd), realizedPnlUsd: n(x.realized_pnl_usd), sells: n(x.total_sell_count), buys: n(x.total_buy_count), receipt };
+  };
+  const tradersOf = (s: Sourced<any> | null) => (s ? ((resolvePath(s.data, ["data", "attributes", "traders"]) as any[] | undefined) ?? []).filter((x) => x?.address).slice(0, TRADERS_SHOWN).map((x) => toTrader(x, s.receipt)) : []);
+  const sellersR = keep(await soft(cg.topTraders(mint, { traders: 10, sort: "total_sell_usd_desc" })));
+  const buyersR = keep(await soft(cg.topTraders(mint, { traders: 10, sort: "total_buy_usd_desc" })));
+  const traders: Brief["traders"] = sellersR || buyersR
+    ? { sellers: tradersOf(sellersR).filter((t) => (t.soldUsd ?? 0) > 0), buyers: tradersOf(buyersR).filter((t) => (t.boughtUsd ?? 0) > 0), receipts: [sellersR?.receipt, buyersR?.receipt].filter((r): r is Receipt => !!r) }
+    : null;
 
   // Fixed risk flags: not measured by the study, reported as plain facts.
   const risks: Brief["risks"] = [];
@@ -114,17 +143,28 @@ export async function buildBrief(cg: CoinGecko, avoid: AvoidClient, mint: string
   }
 
   const past = signals.find((s) => s.key === "from_peak_so_far" && s.note?.startsWith("Already"));
-  if (past) risks.push({ key: "collapsed", text: `Already collapsed: ${fmtSignal(past.key, past.value)} from its highest daily price.`, receipt: past.receipts[0]! });
-  const reasons: string[] = [];
-  for (const s of signals.filter((s) => s.fired)) reasons.push(`${s.label}: ${fmtSignal(s.key, s.value)} (fires ${s.threshold!.direction} ${fmtSignal(s.key, s.threshold!.threshold)})`);
-  for (const e of avoidOut?.recentEvents ?? []) reasons.push(`New on AVOID.NET (${e.date}): ${e.event}`);
+  if (past) risks.push({ key: "collapsed", text: `Already collapsed: ${pct(past.value!)} from its highest daily price${past.window ? ` (reached on ${past.window.from})` : ""}.`, receipt: past.receipts[0]! });
+  const reasonItems: ReasonItem[] = [];
+  for (const s of signals.filter((s) => s.fired)) reasonItems.push({ rule: s.key, text: signalReason(s), value: s.value, threshold: s.threshold ? { threshold: s.threshold.threshold, direction: s.threshold.direction } : null });
+  for (const e of avoidOut?.recentEvents ?? []) reasonItems.push({ rule: avoidEventKey(e.date, e.event), text: avoidEventReason(e.date, e.event), value: null, threshold: null });
+  const reasons = reasonItems.map((r) => r.text);
   const decision: Decision = reasons.length ? "warning" : risks.length ? "brief" : "quiet";
 
   return {
     token: { mint, name: attr?.name ?? null, symbol: attr?.symbol ?? null, coingeckoId },
-    asOf: new Date(now()).toISOString(), facts, risks, signals, avoid: avoidOut, decision, reasons, priceSource,
+    asOf: new Date(now()).toISOString(), facts, risks, signals, avoid: avoidOut, decision, reasonItems, reasons, traders, mainPool, changes: null, priceSource,
     receipts: [...receipts.values()],
   };
+}
+
+/** The key figures the next check compares against. */
+export function snapshotOf(b: Brief): Snapshot {
+  const figures: Snapshot["figures"] = {};
+  for (const k of ["holders", "top10_pct", "top_pool_liquidity", "dev_holding_pct", "price_usd"] as const) {
+    const f = b.facts.find((x) => x.key === k);
+    if (f && typeof f.value === "number" && Number.isFinite(f.value)) figures[k] = { value: f.value, receipt: f.receipt };
+  }
+  return { at: b.asOf, pool: b.mainPool?.address ?? null, figures };
 }
 
 export function fmtSignal(key: string, v: number | null): string {

@@ -1,6 +1,10 @@
 /** Plain-text brief: one line per figure, each with its receipt number. */
 import type { Brief } from "./brief.js";
-import { fmtSignal } from "./brief.js";
+import { decimalsToSeparate, pct } from "./wording.js";
+
+export const REPEAT_WINNERS = "https://repeat-winners-production.up.railway.app/#/wallet/";
+export const short = (a: string) => `${a.slice(0, 4)}…${a.slice(-4)}`;
+const money = (v: number | null) => (v === null ? "—" : `$${Math.round(v).toLocaleString("en-US")}`);
 
 const num = (v: unknown, unit?: string) => {
   const n = typeof v === "number" ? v : Number(v);
@@ -24,10 +28,27 @@ export function renderBrief(b: Brief): string {
   if (b.signals.length) {
     L.push("", `Warning signs (thresholds from Long Tail Ledger's study; price data: ${b.priceSource === "onchain_ohlcv" ? "on-chain daily candles" : "CoinGecko daily history"}):`);
     for (const s of b.signals) {
-      const t = s.threshold ? `fires ${s.threshold.direction} ${fmtSignal(s.key, s.threshold.threshold)}; caught ${Math.round(s.threshold.hitRate * 100)}% of past collapses, ${Math.round(s.threshold.falseAlarmRate * 100)}% false alarms` : "no threshold, information only";
-      L.push(`  ${s.fired ? "!" : " "} ${s.label}: ${fmtSignal(s.key, s.value)} (${s.note ?? t}) ${s.receipts.map((r) => tag(r.id)).join("")}`);
+      const d = s.threshold && s.value !== null ? decimalsToSeparate(s.value, s.threshold.threshold) : 1;
+      const t = s.threshold ? `study threshold ${s.threshold.direction} ${pct(s.threshold.threshold, d)}; caught ${Math.round(s.threshold.hitRate * 100)}% of past collapses, ${Math.round(s.threshold.falseAlarmRate * 100)}% false alarms` : "no threshold, information only";
+      L.push(`  ${s.fired ? "!" : " "} ${s.label}: ${s.value === null ? "n/a" : pct(s.value, d)}${s.window ? ` (${s.window.from} to ${s.window.to})` : ""} (${s.note ?? t}) ${s.receipts.map((r) => tag(r.id)).join("")}`);
     }
   }
+  if (b.changes) {
+    L.push("", `Since Sentinel last looked (${b.changes.since}), for information:`);
+    for (const c of b.changes.changes) L.push(`  ${c.text} ${c.receipts.map((r) => tag(r.id)).join("")}`);
+    if (b.changes.note) L.push(`  ${b.changes.note}`);
+    if (b.changes.watch.length) {
+      L.push("", "Watch (not measured by the study; these never trigger a warning on their own):");
+      for (const w of b.changes.watch) L.push(`  ~ ${w.label}: ${w.text}. Sentinel's cut-off: ${w.cutoff}. ${w.receipts.map((r) => tag(r.id)).join("")}`);
+    }
+  } else L.push("", "Change since the last check: none yet (Sentinel has not looked at this token in the past 1 to 24 hours).");
+  if (b.traders) {
+    const row = (t: (typeof b.traders.sellers)[number]) => `  ${short(t.address)}  ${t.label ?? t.name ?? "no label"}${t.type ? ` (${t.type})` : ""}  sold ${money(t.soldUsd)}, bought ${money(t.boughtUsd)}, realized ${money(t.realizedPnlUsd)} ${tag(t.receipt.id)}  ${REPEAT_WINNERS}${t.address}`;
+    L.push("", "Largest sellers (total sold in USD, as CoinGecko reports for this token):");
+    if (b.traders.sellers.length) b.traders.sellers.forEach((t) => L.push(row(t))); else L.push("  not available");
+    L.push("", "Largest buyers (total bought in USD):");
+    if (b.traders.buyers.length) b.traders.buyers.forEach((t) => L.push(row(t))); else L.push("  not available");
+  } else L.push("", "Large traders: not available from CoinGecko for this token.");
   if (b.avoid) {
     L.push("", `AVOID.NET: ${b.avoid.url}  trust score ${b.avoid.trustScore ?? "n/a"} ${tag(b.avoid.receipt.id)}`);
     for (const e of b.avoid.recentEvents) L.push(`  ${e.date}: ${e.event}${e.source_url ? `  (${e.source_url})` : ""}`);

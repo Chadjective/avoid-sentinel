@@ -23,14 +23,17 @@ export interface Warning {
   receipts: { id: string; url: string; fetchedAt: string; bodySha256: string }[];
 }
 
-export function warningFromBrief(b: Brief): Warning {
+/** The warning for a brief: only the rules named in `rules` (the fresh ones after the quiet period), or all of them. */
+export function warningFromBrief(b: Brief, rules?: string[]): Warning {
+  const pick = rules ? new Set(rules) : null;
+  const items = b.reasonItems.filter((r) => !pick || pick.has(r.rule));
   return {
     version: 1,
     mint: b.token.mint,
     symbol: b.token.symbol,
     issuedAt: b.asOf,
-    reasons: b.reasons,
-    signals: b.signals.filter((s) => s.fired).map((s) => ({ key: s.key, value: s.value, threshold: s.threshold?.threshold ?? null, direction: s.threshold?.direction ?? null })),
+    reasons: items.map((r) => r.text),
+    signals: b.signals.filter((s) => s.fired && (!pick || pick.has(s.key))).map((s) => ({ key: s.key, value: s.value, threshold: s.threshold?.threshold ?? null, direction: s.threshold?.direction ?? null })),
     receipts: b.receipts.map((r) => ({ id: r.id, url: r.url, fetchedAt: r.fetchedAt, bodySha256: r.bodySha256 })),
   };
 }

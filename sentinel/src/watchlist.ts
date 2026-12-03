@@ -7,16 +7,20 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { join } from "node:path";
 import type { CoinGecko } from "../../engine/src/coingecko.js";
 import type { AvoidClient } from "../../engine/src/avoid.js";
-import { buildBrief, type Brief } from "./brief.js";
-import type { Thresholds } from "./signals.js";
+import { buildBrief, type Brief, type ReasonItem } from "./brief.js";
+import { MEASURES, type Thresholds } from "./signals.js";
+import { attachChanges, SnapshotStore } from "./compare.js";
+import { avoidEventKey } from "./wording.js";
 import { fingerprint, keypairFromSecret, recordOnSolana, warningFromBrief, type Recorded, type Warning } from "./record.js";
 
-export interface WatchEntry { mint: string; addedAt: string; lastCheckedAt?: string; lastDecision?: string; lastReasons?: string[] }
+/** Per rule: when it last went into a warning, at what figure, and whether it was firing at the last check. */
+export interface RuleState { lastFiredAt: string; lastFiredValue: number | null; firingAtLastCheck: boolean }
+export interface WatchEntry { mint: string; addedAt: string; lastCheckedAt?: string; lastDecision?: string; lastReasons?: string[]; rules?: Record<string, RuleState> }
 export interface IssuedWarning { fingerprint: string; warning: Warning; record: Recorded | null; recordError?: string }
 
 export class Watchlist {
   private readonly file: string;
-  constructor(private readonly dir: string) { this.file = join(dir, "watchlist.json"); }
+  constructor(readonly dir: string) { this.file = join(dir, "watchlist.json"); }
   list(): WatchEntry[] { return existsSync(this.file) ? JSON.parse(readFileSync(this.file, "utf8")) : []; }
   save(entries: WatchEntry[]) { mkdirSync(this.dir, { recursive: true }); writeFileSync(this.file, JSON.stringify(entries, null, 1)); }
   add(mints: string[], now = new Date()) {
@@ -34,23 +38,84 @@ export class Watchlist {
   }
 }
 
-/** Reasons that were not part of the last warning for this token. */
-export function newReasons(prev: string[] | undefined, now: string[]): string[] {
-  const key = (r: string) => r.replace(/: [-+]?[\d.]+%.*$/, ""); // same sign, different figure = not new
-  const old = new Set((prev ?? []).map(key));
-  return now.filter((r) => !old.has(key(r)));
+/** The quiet period: a rule does not warn again for the same token within this long unless it gets worse. */
+export const QUIET_MS = 24 * 3600_000;
+
+/**
+ * How much further past its last warned figure a sign must move to count as
+ * "worse": half the threshold's size, at most 5 percentage points.
+ * (Holders, threshold -0.87%: a further 0.43 points. Price against SOL, -16.6%: 5 points.)
+ */
+export function worseStep(threshold: number): number {
+  return Math.min(0.5 * Math.abs(threshold), 0.05);
 }
 
-export async function runCheck(deps: { cg: CoinGecko; avoid: AvoidClient; thresholds: Thresholds | null; watchlist: Watchlist; solana?: { rpcUrl: string; cluster: string; walletSecret: string | null }; record: boolean; avoidSiteUrl?: string }) {
+export function isWorse(value: number | null, prev: number | null, t: { threshold: number; direction: "below" | "above" }): boolean {
+  if (value === null || prev === null) return false;
+  const step = worseStep(t.threshold);
+  return t.direction === "below" ? value <= prev - step : value >= prev + step;
+}
+
+/**
+ * Should this firing rule go into a new warning?
+ *  - never warned for this token: yes
+ *  - worse than when it last warned (by worseStep): yes, at any time
+ *  - it had cleared at the last check and its last warning is 24 hours old or more: yes (a new episode)
+ *  - otherwise (still on, or back within 24 hours, and not worse): no
+ * AVOID.NET events have one key per event, so each event warns once.
+ */
+export function shouldWarn(item: ReasonItem, state: RuleState | undefined, now: number): boolean {
+  if (!state) return true;
+  if (item.threshold && isWorse(item.value, state.lastFiredValue, item.threshold)) return true;
+  return !state.firingAtLastCheck && now - Date.parse(state.lastFiredAt) >= QUIET_MS;
+}
+
+/** Apply the quiet period to one check: which reasons are fresh, and the rule state to keep. */
+export function applyQuietPeriod(items: ReasonItem[], rules: Record<string, RuleState>, now: number): { fresh: ReasonItem[]; rules: Record<string, RuleState> } {
+  const fresh = items.filter((i) => shouldWarn(i, rules[i.rule], now));
+  const next: Record<string, RuleState> = {};
+  const firing = new Set(items.map((i) => i.rule));
+  for (const [k, st] of Object.entries(rules)) {
+    // Keep a rule's history through the quiet period, and AVOID events for 30 days so they never repeat.
+    const keep = firing.has(k) || now - Date.parse(st.lastFiredAt) < (k.startsWith("avoid_event:") ? 31 * 24 * 3600_000 : QUIET_MS * 7);
+    if (keep) next[k] = { ...st, firingAtLastCheck: firing.has(k) };
+  }
+  for (const i of fresh) next[i.rule] = { lastFiredAt: new Date(now).toISOString(), lastFiredValue: i.value, firingAtLastCheck: true };
+  return { fresh, rules: next };
+}
+
+/**
+ * Entries saved before the quiet period existed only kept the last check's reason
+ * lines. Rebuild their rule state from the latest stored warning for the token,
+ * so the upgrade does not re-issue warnings that were already sent.
+ */
+export function seedRuleState(e: WatchEntry, warnings: IssuedWarning[]): Record<string, RuleState> {
+  const latest = warnings.filter((w) => w.warning.mint === e.mint).sort((a, b) => b.warning.issuedAt.localeCompare(a.warning.issuedAt));
+  const rules: Record<string, RuleState> = {};
+  const was = (label: string) => (e.lastReasons ?? []).some((r) => r.startsWith(label));
+  for (const w of latest.reverse()) {
+    for (const s of w.warning.signals) rules[s.key] = { lastFiredAt: w.warning.issuedAt, lastFiredValue: s.value, firingAtLastCheck: was(MEASURES[s.key]?.label ?? s.key) };
+    for (const r of w.warning.reasons) {
+      const m = r.match(/^New on AVOID\.NET \((\d{4}-\d{2}-\d{2})\): (.*)$/s);
+      if (m) rules[avoidEventKey(m[1]!, m[2]!)] = { lastFiredAt: w.warning.issuedAt, lastFiredValue: null, firingAtLastCheck: true };
+    }
+  }
+  return rules;
+}
+
+export async function runCheck(deps: { cg: CoinGecko; avoid: AvoidClient; thresholds: Thresholds | null; watchlist: Watchlist; solana?: { rpcUrl: string; cluster: string; walletSecret: string | null }; record: boolean; avoidSiteUrl?: string; now?: () => number; notify?: (w: IssuedWarning) => Promise<unknown> }) {
   const entries = deps.watchlist.list();
   const briefs: Brief[] = [];
   const issued: IssuedWarning[] = [];
+  const snapshots = new SnapshotStore(deps.watchlist.dir);
+  const stored = entries.some((e) => !e.rules) ? deps.watchlist.warnings() : [];
   for (const e of entries) {
-    const b = await buildBrief(deps.cg, deps.avoid, e.mint, { thresholds: deps.thresholds, avoidSiteUrl: deps.avoidSiteUrl });
+    const b = attachChanges(snapshots, await buildBrief(deps.cg, deps.avoid, e.mint, { thresholds: deps.thresholds, avoidSiteUrl: deps.avoidSiteUrl, now: deps.now }));
     briefs.push(b);
-    const fresh = b.decision === "warning" ? newReasons(e.lastReasons, b.reasons) : [];
+    const now = Date.parse(b.asOf);
+    const { fresh, rules } = applyQuietPeriod(b.reasonItems, e.rules ?? seedRuleState(e, stored), now);
     if (fresh.length) {
-      const warning = warningFromBrief(b);
+      const warning = warningFromBrief(b, fresh.map((f) => f.rule));
       const out: IssuedWarning = { fingerprint: fingerprint(warning), warning, record: null };
       if (deps.record && deps.solana?.walletSecret) {
         try { out.record = await recordOnSolana(warning, { rpcUrl: deps.solana.rpcUrl, cluster: deps.solana.cluster, payer: keypairFromSecret(deps.solana.walletSecret) }); }
@@ -58,9 +123,11 @@ export async function runCheck(deps: { cg: CoinGecko; avoid: AvoidClient; thresh
       }
       deps.watchlist.saveWarning(out);
       issued.push(out);
+      if (deps.notify) await deps.notify(out).catch(() => undefined);
     }
     e.lastCheckedAt = b.asOf; e.lastDecision = b.decision;
-    e.lastReasons = b.decision === "warning" ? b.reasons : [];
+    e.lastReasons = b.reasons;
+    e.rules = rules;
   }
   deps.watchlist.save(entries);
   return { briefs, issued };
