@@ -13,3 +13,4 @@ data/watchlist.json
 data/warnings/
 *.wallet.json
 wallets/
+screenshots/

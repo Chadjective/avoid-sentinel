@@ -115,11 +115,13 @@ export async function buildBrief(cg: CoinGecko, avoid: AvoidClient, mint: string
   }
   if (!series) {
     const oh = keep(await soft(cg.tokenOhlcv(mint, "day", { limit: 1000 })));
-    const sol = keep(await soft(cg.tokenOhlcv(SOL_MINT, "day", { limit: 1000 })));
+    // SOL's own history from CoinGecko's listed-coin data: the on-chain wrapped-SOL candles
+    // follow whichever pool CoinGecko picks for it, which can be thin and stale.
+    const sol = keep(await soft(cg.coinMarketChart("solana", "max")));
     if (oh && sol) {
       const list = (oh.data as any).data?.attributes?.ohlcv_list ?? [];
       series = { price: fromOhlcv(list), volume: new Map(list.map((r: number[]) => [dayOf(r[0]! * 1000), r[5]!])) };
-      solSeries = fromOhlcv((sol.data as any).data?.attributes?.ohlcv_list ?? []);
+      solSeries = fromMarketChart((sol.data as any).prices);
       priceSource = "onchain_ohlcv"; historyReceipts.push(oh.receipt, sol.receipt);
     }
   }

@@ -1,0 +1,199 @@
+/*
+ * AVOID.NET family theme, shared by Sentinel, Long Tail Ledger, Wallet Hindsight
+ * and Repeat Winners so they read as part of avoid.net.
+ * Tokens are copied from avoid.net (web/src/app/globals.css): zinc neutrals,
+ * Geist + Geist Mono, dot-grid background, dashed borders, square corners,
+ * bracketed status tags, risk colours red / orange / amber / green.
+ *
+ * Load in <head>, before any page CSS:
+ *   <link rel="preconnect" href="https://fonts.googleapis.com">
+ *   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+ *   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600;700&display=swap">
+ *   <link rel="stylesheet" href="/avoid-theme.css">
+ *   <script src="/avoid-theme.js"></script>   (sets data-theme before paint; theme toggle)
+ *
+ * Theme: dark unless the OS or a saved choice says light, like avoid.net.
+ */
+:root, :root[data-theme="dark"] {
+  color-scheme: dark;
+  --c-bg: #0a0a0a;
+  --c-bg-elevated: #111113;
+  --c-bg-dot: rgba(255, 255, 255, 0.05);
+  --c-text: #f4f4f5;
+  --c-text-secondary: #d4d4d8;
+  --c-text-muted: #a1a1aa;
+  --c-text-faint: #8b8b93;
+  --c-border: #52525b;
+  --c-border-strong: #a1a1aa;
+  --c-border-muted: #3f3f46;
+  --c-border-subtle: #27272a;
+  --c-placeholder: #71717a;
+  /* risk colours (avoid.net bands): critical, dangerous, warning, caution, low risk */
+  --c-critical: #f87171;
+  --c-dangerous: #fb923c;
+  --c-warning: #f59e0b;
+  --c-caution: #d4a64a;
+  --c-ok: #4ade80;
+  --c-info: #38bdf8;
+  --c-critical-bg: rgba(248, 113, 113, 0.08);
+  --c-warning-bg: rgba(245, 158, 11, 0.08);
+  --c-ok-bg: rgba(74, 222, 128, 0.07);
+  --c-info-bg: rgba(56, 189, 248, 0.08);
+  --c-link: #e4e4e7;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --c-bg: #fafafa;
+  --c-bg-elevated: #ffffff;
+  --c-bg-dot: rgba(0, 0, 0, 0.07);
+  --c-text: #18181b;
+  --c-text-secondary: #3f3f46;
+  --c-text-muted: #52525b;
+  --c-text-faint: #71717a;
+  --c-border: #a1a1aa;
+  --c-border-strong: #52525b;
+  --c-border-muted: #d4d4d8;
+  --c-border-subtle: #e4e4e7;
+  --c-placeholder: #a1a1aa;
+  --c-critical: #dc2626;
+  --c-dangerous: #ea580c;
+  --c-warning: #c2610c;
+  --c-caution: #a16207;
+  --c-ok: #16a34a;
+  --c-info: #0e7490;
+  --c-critical-bg: rgba(220, 38, 38, 0.06);
+  --c-warning-bg: rgba(194, 97, 12, 0.07);
+  --c-ok-bg: rgba(22, 163, 74, 0.06);
+  --c-info-bg: rgba(14, 116, 144, 0.07);
+  --c-link: #18181b;
+}
+
+:root {
+  --font-sans: "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --dash: 1px dashed var(--c-border-muted);
+  --solid: 1px solid var(--c-border-subtle);
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background-color: var(--c-bg);
+  background-image: radial-gradient(var(--c-bg-dot) 1px, transparent 1px);
+  background-size: 22px 22px;
+  color: var(--c-text);
+  font: 15px/1.6 var(--font-mono);
+  -webkit-font-smoothing: antialiased;
+}
+/* Long reading text (summaries, explanations) uses the sans face, as avoid.net does. */
+.prose, .prose p, .lede { font-family: var(--font-sans); }
+
+a { color: var(--c-link); text-decoration: underline; text-decoration-color: var(--c-border); text-underline-offset: 3px; }
+a:hover { text-decoration-color: var(--c-text); }
+a[target="_blank"]::after { content: " \2197"; font-size: .75em; vertical-align: super; opacity: .5; }
+:focus-visible { outline: 2px solid var(--c-info); outline-offset: 2px; }
+
+h1, h2, h3, h4 { font-family: var(--font-mono); font-weight: 600; letter-spacing: -0.01em; line-height: 1.2; color: var(--c-text); }
+h1 { font-size: clamp(1.6rem, 4vw, 2.4rem); margin: 0 0 .5rem; }
+h2 { font-size: 1.15rem; margin: 2rem 0 .6rem; }
+h3 { font-size: 1rem; margin: 1.4rem 0 .4rem; }
+code, pre, kbd { font-family: var(--font-mono); font-size: .9em; }
+
+/* ── Header: AVOID.NET wordmark / product name, mono nav ─────────────── */
+.av-header { position: sticky; top: 0; z-index: 10; border-bottom: var(--solid); background: color-mix(in srgb, var(--c-bg-elevated) 82%, transparent); backdrop-filter: blur(6px); }
+.av-header-inner { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 20px; padding: 10px 16px; max-width: 1200px; margin: 0 auto; }
+.av-brand { display: inline-flex; align-items: baseline; gap: 8px; font-family: var(--font-mono); font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--c-text); text-decoration: none; white-space: nowrap; }
+.av-brand .av-wordmark { color: var(--c-text); }
+.av-brand .av-slash { color: var(--c-text-faint); font-weight: 400; }
+.av-brand .av-product { color: var(--c-text-secondary); }
+.av-nav { display: flex; flex-wrap: wrap; gap: 0 2px; flex: 1; min-width: 0; }
+.av-nav a { font-family: var(--font-mono); font-size: 12px; color: var(--c-text-muted); text-decoration: none; padding: 6px 8px; border-bottom: 1px solid transparent; white-space: nowrap; }
+.av-nav a:hover { color: var(--c-text); }
+.av-nav a.active, .av-nav a[aria-current="page"] { color: var(--c-text); border-bottom-color: var(--c-text); }
+.av-theme-toggle { margin-left: auto; width: 30px; height: 30px; display: inline-grid; place-items: center; border: var(--dash); background: transparent; color: var(--c-text-muted); cursor: pointer; padding: 0; }
+.av-theme-toggle:hover { color: var(--c-text); border-color: var(--c-border); }
+@media (max-width: 560px) { .av-nav { order: 3; flex-basis: 100%; } }
+
+/* ── Layout ───────────────────────────────────────────────────────────── */
+.av-main { max-width: 880px; margin: 0 auto; padding: 40px 16px 64px; }
+.av-main.wide { max-width: 1120px; }
+.av-hero { text-align: center; padding: 24px 0 8px; }
+.av-hero h1 { font-size: clamp(1.9rem, 5vw, 3rem); }
+.lede { color: var(--c-text-muted); max-width: 62ch; margin: 0 auto 1.6rem; }
+.muted { color: var(--c-text-muted); }
+.faint { color: var(--c-text-faint); font-size: 12px; }
+
+/* Small uppercase section label, e.g. "NEWEST INVESTIGATIONS" */
+.av-label { font-family: var(--font-mono); font-size: 11px; font-weight: 500; letter-spacing: .1em; text-transform: uppercase; color: var(--c-text-muted); margin: 0 0 8px; }
+
+/* ── Surfaces ─────────────────────────────────────────────────────────── */
+.av-card { background: var(--c-bg-elevated); border: var(--dash); padding: 20px; margin-top: 16px; }
+.av-panel { border: var(--dash); padding: 14px 16px; }
+.av-rule { border: 0; border-top: var(--dash); margin: 24px 0; }
+/* Row list with a coloured left bar (avoid.net homepage list) */
+.av-rows { border-top: var(--dash); }
+.av-row { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: baseline; padding: 11px 12px; border-bottom: var(--dash); border-left: 2px solid var(--c-border-muted); }
+.av-row.critical { border-left-color: var(--c-critical); }
+.av-row.warning { border-left-color: var(--c-dangerous); }
+.av-row.caution { border-left-color: var(--c-caution); }
+.av-row.ok { border-left-color: var(--c-ok); }
+/* Stat tiles (avoid.net "LAST 7 DAYS") */
+.av-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+.av-stat { border: var(--dash); padding: 12px 14px; }
+.av-stat .num { font-size: 1.5rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.av-stat .cap { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--c-text-muted); }
+
+/* ── Bracketed status tags: [CRITICAL] [WARNING] [FACT-CHECKED] ──────── */
+.av-tag { display: inline-block; font-family: var(--font-mono); font-size: 11px; font-weight: 500; letter-spacing: .06em; text-transform: uppercase; padding: 2px 6px; border: 1px dashed currentColor; white-space: nowrap; line-height: 1.4; }
+.av-tag::before { content: "["; } .av-tag::after { content: "]"; }
+.av-tag.critical { color: var(--c-critical); }
+.av-tag.warning { color: var(--c-dangerous); }
+.av-tag.caution { color: var(--c-caution); }
+.av-tag.ok { color: var(--c-ok); }
+.av-tag.info { color: var(--c-info); }
+.av-tag.neutral { color: var(--c-text-muted); }
+
+/* Callouts */
+.av-callout { border: 1px dashed var(--c-border); padding: 10px 14px; margin: 12px 0; }
+.av-callout.critical { border-color: var(--c-critical); background: var(--c-critical-bg); }
+.av-callout.warning { border-color: var(--c-dangerous); background: var(--c-warning-bg); }
+.av-callout.ok { border-color: var(--c-ok); background: var(--c-ok-bg); }
+.av-callout.info { border-color: var(--c-info); background: var(--c-info-bg); }
+
+/* ── Forms and buttons (dashed, square) ───────────────────────────────── */
+.av-search { display: flex; gap: 8px; max-width: 680px; margin: 0 auto; }
+input[type="text"], input[type="search"], input:not([type]), select, textarea {
+  font: 14px/1.4 var(--font-mono); color: var(--c-text); background: var(--c-bg-elevated);
+  border: 1px dashed var(--c-border); border-radius: 0; padding: 12px 14px; flex: 1; min-width: 0;
+}
+input::placeholder, textarea::placeholder { color: var(--c-placeholder); }
+input:focus, select:focus, textarea:focus { outline: none; border-style: solid; border-color: var(--c-border-strong); }
+.av-btn, button.av-btn { font: 500 13px/1 var(--font-mono); color: var(--c-text); background: transparent; border: 1px dashed var(--c-border); border-radius: 0; padding: 12px 16px; cursor: pointer; white-space: nowrap; text-decoration: none; display: inline-flex; align-items: center; gap: 6px; }
+.av-btn:hover { border-style: solid; border-color: var(--c-border-strong); }
+.av-btn.primary { background: var(--c-text); color: var(--c-bg); border: 1px solid var(--c-text); }
+.av-btn.primary:hover { opacity: .88; }
+.av-btn:disabled { opacity: .55; cursor: progress; }
+@media (max-width: 560px) { .av-search { flex-direction: column; } }
+
+/* ── Tables ───────────────────────────────────────────────────────────── */
+.av-table-wrap { overflow-x: auto; }
+table.av-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.av-table th { text-align: left; font-size: 11px; font-weight: 500; letter-spacing: .08em; text-transform: uppercase; color: var(--c-text-muted); padding: 8px; border-bottom: var(--dash); }
+.av-table td { padding: 9px 8px; border-bottom: var(--dash); vertical-align: top; }
+.av-table td.num, .av-table th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* Score like avoid.net: "59/100" */
+.av-score { font-weight: 600; font-variant-numeric: tabular-nums; }
+.av-score small { color: var(--c-text-faint); font-weight: 400; }
+
+/* Receipts / footnote markers */
+sup.rc a { text-decoration: none; color: var(--c-text-faint); font-size: 10px; }
+sup.rc a:hover { color: var(--c-text); }
+
+/* ── Footer ───────────────────────────────────────────────────────────── */
+.av-footer { border-top: var(--solid); color: var(--c-text-faint); font-size: 12px; text-align: center; padding: 22px 16px 36px; }
+.av-footer a { color: var(--c-text-muted); }
+.av-family { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 14px; margin-bottom: 8px; letter-spacing: .04em; }
+
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }

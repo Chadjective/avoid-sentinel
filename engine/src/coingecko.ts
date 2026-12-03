@@ -127,8 +127,9 @@ export class CoinGecko {
   }
 
   // ---- Listed coins ----
-  coinMarketChart(coinId: string, days: number | "max" = "max"): Promise<Sourced<any>> {
-    return this.http.get("coin_market_chart", `/coins/${coinId}/market_chart`, { vs_currency: "usd", days, interval: "daily" }, TTL.history);
+  /** Daily points by default; `interval: null` lets CoinGecko choose (hourly for 2 to 90 days). */
+  coinMarketChart(coinId: string, days: number | "max" = "max", interval: "daily" | null = "daily"): Promise<Sourced<any>> {
+    return this.http.get("coin_market_chart", `/coins/${coinId}/market_chart`, { vs_currency: "usd", days, interval: interval ?? undefined }, interval ? TTL.history : TTL.ohlcv);
   }
   coinsMarkets(opts: { category?: string; page?: number; perPage?: number } = {}): Promise<Sourced<any>> {
     return this.http.get("coins_markets", `/coins/markets`, { vs_currency: "usd", category: opts.category, page: opts.page ?? 1, per_page: opts.perPage ?? 250 }, TTL.lists);

@@ -5,7 +5,7 @@ import { applyQuietPeriod, isWorse, QUIET_MS, seedRuleState, shouldWarn, type Is
 import type { ReasonItem } from "../src/brief.js";
 import { decimalsToSeparate, pct, signalReason } from "../src/wording.js";
 import { compareFigures, SnapshotStore, type Snapshot } from "../src/compare.js";
-import { closeBefore, outcomeFrom } from "../src/outcomes.js";
+import { candlePoints, outcomeFrom, pointBefore } from "../src/outcomes.js";
 import { postToTelegram, telegramConfig, telegramMessage } from "../src/telegram.js";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -153,16 +153,24 @@ describe("change since the last check", () => {
 
 describe("price after a warning", () => {
   const hour = (iso: string, close: number) => [Date.parse(iso) / 1000, close, close, close, close, 0];
+  const now = Date.parse("2026-12-04T10:30:00Z");
   it("uses the last hourly close before the warning, never one after", () => {
-    const list = [hour("2026-12-03T10:00:00Z", 1), hour("2026-12-03T11:00:00Z", 2)];
-    expect(closeBefore(list, Date.parse("2026-12-03T11:30:00Z") / 1000, 3600)).toEqual({ time: "2026-12-03T11:00:00.000Z", usd: 1 });
+    const pts = candlePoints([hour("2026-12-03T10:00:00Z", 1), hour("2026-12-03T11:00:00Z", 2)], 3600_000, now);
+    expect(pointBefore(pts, Date.parse("2026-12-03T11:30:00Z"))).toEqual({ time: "2026-12-03T11:00:00.000Z", usd: 1 });
   });
   it("computes the change in dollars and against SOL", () => {
-    const tok = [hour("2026-12-03T10:00:00Z", 1), hour("2026-12-04T10:00:00Z", 0.5)];
-    const sol = [hour("2026-12-03T10:00:00Z", 100), hour("2026-12-04T10:00:00Z", 80)];
-    const o = outcomeFrom({ fingerprint: "f", mint: "M", issuedAt: "2026-12-03T11:30:00Z" }, tok, sol, 3600, Date.parse("2026-12-04T10:30:00Z") / 1000, []);
+    const tok = candlePoints([hour("2026-12-03T10:00:00Z", 1), hour("2026-12-04T10:00:00Z", 0.5)], 3600_000, now);
+    const sol: [number, number][] = [[Date.parse("2026-12-03T11:00:00Z"), 100], [Date.parse("2026-12-04T10:25:00Z"), 80]];
+    const o = outcomeFrom({ fingerprint: "f", mint: "M", issuedAt: "2026-12-03T11:30:00Z" }, tok, sol, []);
     expect(o.change).toBeCloseTo(-0.5);
     expect(o.vsSol).toBeCloseTo(0.5 / 0.8 - 1);
+    expect(o.latest!.token.time).toBe("2026-12-04T10:30:00.000Z"); // the open candle, capped at now
+  });
+  it("says so when nothing traded after the warning", () => {
+    const tok = candlePoints([hour("2026-12-03T10:00:00Z", 1)], 3600_000, now);
+    const o = outcomeFrom({ fingerprint: "f", mint: "M", issuedAt: "2026-12-03T11:30:00Z" }, tok, [[0, 1], [now, 1]], []);
+    expect(o.change).toBeNull();
+    expect(o.note).toMatch(/No trades/);
   });
 });
 

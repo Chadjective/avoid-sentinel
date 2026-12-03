@@ -3,26 +3,39 @@ const $ = (s, el = document) => el.querySelector(s);
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const MINT = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 const WATCH_KEY = "sentinel.watchlist.v1";
+const REPEAT_WINNERS = "https://repeat-winners-production.up.railway.app/#/wallet/";
+const MINUS = "−";
 
 // ---------- formatting ----------
 function fmtNumber(v, unit) {
   if (v === null || v === undefined || v === "") return "—";
   if (typeof v === "boolean") return v ? "Yes" : "No";
   if (typeof v !== "number") return esc(v);
-  if (String(unit).toLowerCase() === "usd") {
-    const a = Math.abs(v);
-    if (a >= 1e9) return "$" + (v / 1e9).toFixed(2) + "B";
-    if (a >= 1e6) return "$" + (v / 1e6).toFixed(2) + "M";
-    if (a >= 1e3) return "$" + (v / 1e3).toFixed(1) + "K";
-    if (a >= 1) return "$" + v.toFixed(2);
-    return "$" + v.toPrecision(3);
-  }
+  if (String(unit).toLowerCase() === "usd") return usd(v);
   if (unit === "%" || unit === "pct") return v.toFixed(1) + "%";
-  if (unit === "ratio") return (v * 100).toFixed(1) + "%";
   return v.toLocaleString("en-US", { maximumFractionDigits: 2 });
 }
-const pct = (x) => { if (x === null || x === undefined) return "—"; const v = x * 100; return (v >= 0 ? "+" : "") + v.toFixed(Math.abs(v) < 10 ? 1 : 0) + "%"; };
+function usd(v) {
+  if (v === null || v === undefined) return "—";
+  const a = Math.abs(v), s = v < 0 ? MINUS : "";
+  if (a >= 1e9) return s + "$" + (a / 1e9).toFixed(2) + "B";
+  if (a >= 1e6) return s + "$" + (a / 1e6).toFixed(2) + "M";
+  if (a >= 1e3) return s + "$" + (a / 1e3).toFixed(1) + "K";
+  if (a >= 1) return s + "$" + a.toFixed(2);
+  return s + "$" + a.toPrecision(3);
+}
+/** Fraction as a signed percentage with a real minus sign. */
+const pct = (x, d) => {
+  if (x === null || x === undefined) return "—";
+  const v = x * 100;
+  const s = Math.abs(v).toFixed(d ?? (Math.abs(v) < 10 ? 1 : 0));
+  return (Number(s) === 0 ? "" : v < 0 ? MINUS : "+") + s + "%";
+};
+/** Decimals so that value and threshold never print as the same figure. */
+const sep = (a, b) => { for (let d = 1; d < 4; d++) if ((a * 100).toFixed(d) !== (b * 100).toFixed(d)) return d; return 4; };
 const when = (iso) => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+const short = (a) => `${a.slice(0, 4)}…${a.slice(-4)}`;
+const verdict = (d) => ({ warning: `<span class="av-tag critical">Warning</span>`, brief: `<span class="av-tag caution">Risks noted</span>`, quiet: `<span class="av-tag ok">Nothing flagged</span>` }[d] ?? "");
 
 async function api(path) {
   const r = await fetch(path);
@@ -35,43 +48,70 @@ async function api(path) {
 function renderBrief(b, { compact = false } = {}) {
   const idx = new Map(b.receipts.map((r, i) => [r.id, i + 1]));
   const key = b.token.mint.slice(0, 6);
-  const ref = (r) => (r && idx.has(r.id) ? `<sup><a href="#rc-${key}-${idx.get(r.id)}" data-receipt>[${idx.get(r.id)}]</a></sup>` : "");
+  const ref = (r) => (r && idx.has(r.id) ? `<sup class="rc"><a href="#rc-${key}-${idx.get(r.id)}" data-receipt>[${idx.get(r.id)}]</a></sup>` : "");
   const name = b.token.name ? `${esc(b.token.name)}${b.token.symbol ? ` <span class="muted">${esc(b.token.symbol)}</span>` : ""}` : "Unknown token";
-  const label = { warning: "Warning", brief: "Risks noted", quiet: "Nothing flagged" }[b.decision];
 
-  let h = `<article class="card"><div class="token-head"><h3>${name}</h3><span class="verdict ${b.decision}">${label}</span></div>`;
+  let h = `<article class="av-card"><div class="token-head"><h2>${name}</h2>${verdict(b.decision)}</div>`;
   h += `<div class="addr">${esc(b.token.mint)} · checked ${when(b.asOf)}</div>`;
-  if (b.reasons.length) h += `<ul class="reasons">${b.reasons.map((r) => `<li>${esc(r)}</li>`).join("")}</ul>`;
-  if (b.risks.length) h += `<div class="flags"><b>Risk flags:</b> ${b.risks.map((r) => `${esc(r.text)}${ref(r.receipt)}`).join("; ")}</div>`;
-  if (compact) return h + `<p><a href="#/?mint=${esc(b.token.mint)}">Full brief with receipts →</a></p></article>`;
+  if (b.reasons.length) h += `<div class="av-callout critical"><p class="av-label">What changed</p><ul>${b.reasons.map((r) => `<li>${esc(r)}</li>`).join("")}</ul></div>`;
+  if (b.risks.length) h += `<div class="av-callout warning"><p class="av-label">Risk flags</p><ul>${b.risks.map((r) => `<li>${esc(r.text)}${ref(r.receipt)}</li>`).join("")}</ul></div>`;
+  const watch = b.changes?.watch ?? [];
+  if (watch.length) h += `<div class="av-callout"><p class="av-label">Watch · not measured by the study</p><ul>${watch.map((w) => `<li>${esc(w.text)}${w.receipts.map(ref).join("")}</li>`).join("")}</ul></div>`;
+  if (compact) return h + `<p class="small"><a href="#/?mint=${esc(b.token.mint)}">Full brief with receipts →</a></p></article>`;
 
   if (b.facts.length) {
-    h += `<h4>Facts</h4><div class="table-wrap"><table><tbody>`;
+    h += `<p class="av-label">Facts</p><div class="av-table-wrap"><table class="av-table"><tbody>`;
     for (const f of b.facts) h += `<tr><td>${esc(f.label)}</td><td class="num">${fmtNumber(f.value, f.unit)}${ref(f.receipt)}</td></tr>`;
     h += `</tbody></table></div>`;
   }
+
+  h += `<p class="av-label">Since Sentinel last looked</p>`;
+  if (b.changes) {
+    h += `<p class="faint">Compared with ${when(b.changes.since)}. For information: these changes do not raise a warning by themselves.</p>`;
+    if (b.changes.changes.length) h += `<div class="av-table-wrap"><table class="av-table"><tbody>${b.changes.changes.map((c) => `<tr><td>${esc(c.label)}</td><td class="num">${esc(c.text.replace(/^[^:]+: /, ""))}${c.receipts.map(ref).join("")}</td></tr>`).join("")}</tbody></table></div>`;
+    if (b.changes.note) h += `<p class="faint">${esc(b.changes.note)}</p>`;
+    if (watch.length) h += `<div class="av-rows compact">${watch.map((w) => `<div class="av-row caution"><span class="av-tag neutral">Not measured by the study</span><span class="grow"><b>${esc(w.label)}</b> · Sentinel's own cut-off: ${esc(w.cutoff)}</span></div>`).join("")}</div>`;
+  } else {
+    h += `<p class="faint">Nothing to compare yet: Sentinel has not looked at this token in the past 1 to 24 hours. The next look will show what moved.</p>`;
+  }
+
   if (b.signals.length) {
-    h += `<h4>Measured warning signs</h4><div class="table-wrap"><table><thead><tr><th>Sign</th><th>Now</th><th>Fires at</th><th>Caught before collapse</th><th>Fired on survivors</th></tr></thead><tbody>`;
+    h += `<p class="av-label">Measured warning signs</p><div class="av-table-wrap"><table class="av-table"><thead><tr><th>Sign</th><th class="num">Now</th><th class="num">Study threshold</th><th class="num">Caught before collapse</th><th class="num">Fired on survivors</th></tr></thead><tbody>`;
     for (const s of b.signals) {
       const t = s.threshold;
-      h += `<tr class="${s.fired ? "sig-fired" : ""}"><td>${esc(s.label)}${s.note ? `<div class="muted">${esc(s.note)}</div>` : s.value === null ? `<div class="muted">Not enough daily prices in this window to measure</div>` : ""}</td>`;
-      h += `<td class="num">${pct(s.value)}${s.receipts.map(ref).join("")}</td>`;
-      h += `<td class="num">${t ? (t.direction === "below" ? "≤ " : "≥ ") + pct(t.threshold) : "—"}</td>`;
+      const d = t && s.value !== null ? sep(s.value, t.threshold) : undefined;
+      const span = s.window ? `<div class="muted">${esc(s.window.from)} to ${esc(s.window.to)}</div>` : "";
+      h += `<tr class="${s.fired ? "sig-fired" : ""}"><td>${esc(s.label)}${s.note ? `<div class="muted">${esc(s.note)}</div>` : s.value === null ? `<div class="muted">Not enough data in this window to measure</div>` : span}</td>`;
+      h += `<td class="num">${pct(s.value, d)}${s.receipts.map(ref).join("")}</td>`;
+      h += `<td class="num">${t ? (t.direction === "below" ? "≤ " : "≥ ") + pct(t.threshold, d) : "—"}</td>`;
       h += `<td class="num">${t ? Math.round(t.hitRate * 100) + "%" : "—"}</td><td class="num">${t ? Math.round(t.falseAlarmRate * 100) + "%" : "—"}</td></tr>`;
     }
-    h += `</tbody></table></div><p class="muted">● = fired now. Rates come from Long Tail Ledger's study of past Solana meme tokens.</p>`;
+    h += `</tbody></table></div><p class="faint">● = fired now. Rates come from Long Tail Ledger's study of past Solana meme tokens.</p>`;
   }
+
+  h += `<p class="av-label">Largest sellers and buyers</p>`;
+  if (b.traders && (b.traders.sellers.length || b.traders.buyers.length)) {
+    h += `<p class="faint">The wallets with the most sold and the most bought in this token, as CoinGecko totals them, with CoinGecko's label where it has one. A listing says nothing about who owns a wallet or why it traded.</p>`;
+    const table = (title, rows) => rows.length ? `<h3>${title}</h3><div class="av-table-wrap"><table class="av-table"><thead><tr><th>Wallet</th><th>CoinGecko label</th><th class="num">Sold</th><th class="num">Bought</th><th class="num">Realized</th></tr></thead><tbody>${rows.map((t) =>
+      `<tr><td class="trader-addr"><a href="${REPEAT_WINNERS}${esc(t.address)}" rel="noopener" title="${esc(t.address)}">${esc(short(t.address))}</a></td><td>${t.label || t.name ? esc(t.label ?? t.name) : `<span class="muted">no label</span>`}${t.type ? ` <span class="muted">· ${esc(t.type)}</span>` : ""}</td><td class="num">${usd(t.soldUsd)}</td><td class="num">${usd(t.boughtUsd)}</td><td class="num">${usd(t.realizedPnlUsd)}${ref(t.receipt)}</td></tr>`).join("")}</tbody></table></div>` : "";
+    h += table("Largest sellers", b.traders.sellers) + table("Largest buyers", b.traders.buyers);
+    h += `<p class="faint">Wallet links open its record on Repeat Winners.</p>`;
+  } else {
+    h += `<p class="faint">Not available: CoinGecko returned no trader data for this token.</p>`;
+  }
+
+  h += `<p class="av-label">AVOID.NET record</p>`;
   if (b.avoid) {
-    h += `<h4>AVOID.NET record</h4><p><a href="${esc(b.avoid.url)}" rel="noopener">${esc(b.avoid.url.replace(/^https?:\/\//, ""))}</a>`;
-    h += b.avoid.trustScore !== null ? ` · trust score <b>${b.avoid.trustScore}</b>/100${ref(b.avoid.receipt)}` : "";
+    h += `<p><a href="${esc(b.avoid.url)}" rel="noopener">${esc(b.avoid.url.replace(/^https?:\/\//, ""))}</a>`;
+    h += b.avoid.trustScore !== null ? ` · trust score <span class="av-score">${b.avoid.trustScore}<small>/100</small></span>${ref(b.avoid.receipt)}` : "";
     h += `</p>`;
     if (b.avoid.recentEvents.length) h += `<ul>${b.avoid.recentEvents.map((e) => `<li>${esc(e.date)}: ${esc(e.event)}${e.source_url ? ` (<a href="${esc(e.source_url)}" rel="noopener">source</a>)` : ""}</li>`).join("")}</ul>`;
   } else {
-    h += `<p class="muted">AVOID.NET has no page for this token.</p>`;
+    h += `<p class="faint">AVOID.NET has no page for this token.</p>`;
   }
   h += `<details class="receipts"><summary>${b.receipts.length} receipts</summary><ol>`;
   b.receipts.forEach((r, i) => (h += `<li id="rc-${key}-${i + 1}">${esc(r.source)} · ${esc(r.endpoint)} · ${esc(r.fetchedAt)}<br>${esc(r.url.replace(/x_cg_pro_api_key=[^&]+/, "x_cg_pro_api_key=…"))}<br>sha256 ${esc(r.bodySha256)}</li>`));
-  h += `</ol></details><p class="muted">Data provided by <a href="https://www.coingecko.com/en/api" rel="noopener">CoinGecko</a>.</p></article>`;
+  h += `</ol></details><p class="faint">Data provided by <a href="https://www.coingecko.com/en/api" rel="noopener">CoinGecko</a>.</p></article>`;
   return h;
 }
 
@@ -84,8 +124,8 @@ document.addEventListener("click", (e) => {
   if (!li) return;
   li.closest("details").open = true;
   li.scrollIntoView({ behavior: "smooth", block: "center" });
-  li.style.background = "var(--flag-bg)";
-  setTimeout(() => (li.style.background = ""), 1600);
+  li.classList.add("flash");
+  setTimeout(() => li.classList.remove("flash"), 1600);
 });
 
 // ---------- brief view ----------
@@ -93,7 +133,7 @@ async function showBrief(mint) {
   const out = $("#brief-out");
   $("#mint").value = mint;
   if (!MINT.test(mint)) { out.innerHTML = `<p class="error">That does not look like a Solana token address.</p>`; return; }
-  out.innerHTML = `<p class="skeleton">Checking holders, price history and AVOID.NET… this takes a few seconds.</p>`;
+  out.innerHTML = `<p class="skeleton">Checking holders, traders, price history and AVOID.NET… this takes a few seconds.</p>`;
   const btn = $("#brief-form button"); btn.disabled = true;
   try { out.innerHTML = renderBrief(await api(`/api/brief?mint=${encodeURIComponent(mint)}`)); }
   catch (err) { out.innerHTML = `<p class="error">${esc(err.message)}</p>`; }
@@ -106,21 +146,39 @@ $("#brief-form").addEventListener("submit", (e) => {
 });
 
 // ---------- watchlist (this browser only) ----------
-const readWatch = () => { try { return JSON.parse(localStorage.getItem(WATCH_KEY) || "[]"); } catch { return []; } };
+const readWatch = () => { try { const l = JSON.parse(localStorage.getItem(WATCH_KEY) || "[]"); return Array.isArray(l) ? l.filter((m) => MINT.test(m)) : []; } catch { return []; } };
 const writeWatch = (l) => { try { localStorage.setItem(WATCH_KEY, JSON.stringify(l)); } catch { /* storage blocked */ } };
+
+/** Hand-off from other tools: #/watch?add=<mint1>,<mint2> adds valid addresses, then the parameter is removed. */
+function takeHandOff(query) {
+  const raw = new URLSearchParams(query ?? "").get("add");
+  if (raw === null) return;
+  const asked = [...new Set(raw.split(",").map((x) => x.trim()).filter(Boolean))].slice(0, 50);
+  const valid = asked.filter((m) => MINT.test(m));
+  const l = readWatch();
+  const added = valid.filter((m) => !l.includes(m));
+  writeWatch([...l, ...added]);
+  history.replaceState(null, "", `${location.pathname}${location.search}#/watch`);
+  const skipped = asked.length - valid.length;
+  $("#wallet-note").textContent = `Added ${added.length} token${added.length === 1 ? "" : "s"} from the link` +
+    (valid.length > added.length ? `; ${valid.length - added.length} already on your list` : "") +
+    (skipped ? `; skipped ${skipped} that ${skipped === 1 ? "is not a" : "are not"} Solana token address${skipped === 1 ? "" : "es"}` : "") + ".";
+}
 
 async function renderWatch() {
   const out = $("#watch-out");
   const list = readWatch();
-  if (!list.length) { out.innerHTML = `<p class="muted">Nothing here yet.</p>`; return; }
-  out.innerHTML = list.map((m) => `<div class="card" id="w-${m}"><div class="watch-item"><span class="addr">${esc(m)}</span><button class="secondary" data-remove="${m}">Remove</button></div><p class="skeleton">Checking…</p></div>`).join("");
+  if (!list.length) { out.innerHTML = `<p class="faint">Nothing here yet.</p>`; return; }
+  out.innerHTML = list.map((m) => `<div id="w-${m}"><article class="av-card"><div class="token-head"><span class="addr">${esc(m)}</span></div><p class="skeleton">Checking…</p><div class="watch-actions"><button class="av-btn" data-remove="${m}">Remove</button></div></article></div>`).join("");
   for (const m of list) {
     const el = document.getElementById(`w-${m}`);
+    if (!el) continue;
     try {
       const b = await api(`/api/brief?mint=${encodeURIComponent(m)}`);
-      el.outerHTML = `<div id="w-${m}">${renderBrief(b, { compact: true }).replace("</article>", `<button class="secondary" data-remove="${m}">Remove</button></article>`)}</div>`;
+      el.innerHTML = renderBrief(b, { compact: true }).replace(/<\/article>$/, `<div class="watch-actions"><button class="av-btn" data-remove="${m}">Remove</button></div></article>`);
     } catch (err) {
-      el.querySelector(".skeleton").outerHTML = `<p class="error">${esc(err.message)}</p>`;
+      const sk = el.querySelector(".skeleton");
+      if (sk) sk.outerHTML = `<p class="error">${esc(err.message)}</p>`;
     }
   }
 }
@@ -138,6 +196,7 @@ $("#watch-form").addEventListener("submit", (e) => {
   const l = readWatch();
   if (!l.includes(m)) writeWatch([...l, m]);
   $("#watch-mint").value = "";
+  $("#wallet-note").textContent = "";
   renderWatch();
 });
 
@@ -149,7 +208,7 @@ $("#connect").addEventListener("click", async () => {
     // Read-only: Sentinel asks for the public address and never requests a signature.
     const { publicKey } = await provider.connect();
     const wallet = publicKey.toString();
-    note.textContent = `Reading the tokens held by ${wallet.slice(0, 4)}…${wallet.slice(-4)}…`;
+    note.textContent = `Reading the tokens held by ${short(wallet)}…`;
     const { tokens } = await api(`/api/holdings?wallet=${encodeURIComponent(wallet)}`);
     if (!tokens.length) { note.textContent = "No tokens found in this wallet besides SOL and stablecoins."; return; }
     const l = readWatch();
@@ -163,20 +222,36 @@ $("#connect").addEventListener("click", async () => {
 });
 
 // ---------- public warnings ----------
+function renderAfter(o) {
+  if (!o) return `<span class="faint">Price afterwards: not available.</span>`;
+  if (o.change === null) return `<span class="faint">Price afterwards: ${esc(o.note ?? "not available")}</span>`;
+  const rc = o.receipts.map((r, i) => `<sup class="rc"><a href="${esc(r.url)}" title="${esc(r.endpoint)} · fetched ${esc(r.fetchedAt)} · sha256 ${esc(r.bodySha256)}" rel="noopener">[${i + 1}]</a></sup>`).join("");
+  return `Price since the warning: <span class="num">${pct(o.change)}</span> in dollars, <span class="num">${pct(o.vsSol)}</span> against SOL${rc}` +
+    `<div class="faint">From ${usd(o.before.token.usd)} (last hourly close before the warning, ${when(o.before.token.time)}) to ${usd(o.latest.token.usd)} (${when(o.latest.token.time)}).</div>`;
+}
+
 async function renderWarnings() {
   const out = $("#warnings-out");
   out.innerHTML = `<p class="skeleton">Loading…</p>`;
   try {
     const [h, list] = await Promise.all([api("/api/health"), api("/api/warnings")]);
     $("#status").innerHTML = `Watching ${h.watching} tokens, checked every ${h.checkHours} hours. ` +
-      (h.recording ? `Recording on Solana ${esc(h.cluster)} from <a href="https://explorer.solana.com/address/${esc(h.wallet)}${h.cluster === "mainnet-beta" ? "" : "?cluster=" + esc(h.cluster)}" rel="noopener">${esc(h.wallet.slice(0, 4))}…${esc(h.wallet.slice(-4))}</a>.` : "On-chain recording is off.");
-    if (!list.length) { out.innerHTML = `<p class="muted">No warnings issued yet.</p>`; return; }
-    out.innerHTML = list.map((w) => `<article class="card"><div class="token-head"><h3>${esc(w.symbol ?? w.mint.slice(0, 6))}</h3><span class="verdict warning">Warning</span></div>
-      <div class="addr">${esc(w.mint)} · issued ${when(w.issuedAt)}</div>
-      <ul class="reasons">${w.reasons.map((r) => `<li>${esc(r)}</li>`).join("")}</ul>
-      <p class="muted">Fingerprint <code>${esc(w.fingerprint)}</code><br>
+      (h.recording ? `Recording on Solana ${esc(h.cluster)} from <a href="https://explorer.solana.com/address/${esc(h.wallet)}${h.cluster === "mainnet-beta" ? "" : "?cluster=" + esc(h.cluster)}" rel="noopener">${esc(short(h.wallet))}</a>.` : "On-chain recording is off.");
+    if (!list.length) { out.innerHTML = `<p class="faint">No warnings issued yet.</p>`; return; }
+    out.innerHTML = `<div class="av-rows">` + list.map((w) => `<div class="av-row critical warn-row"><div class="head"><b>${esc(w.symbol ?? short(w.mint))}</b><span class="av-tag critical">Warning</span><span class="faint">${when(w.issuedAt)}</span></div>
+      <div class="addr">${esc(w.mint)}</div>
+      <ul>${w.reasons.map((r) => `<li>${esc(r)}</li>`).join("")}</ul>
+      <div class="after" id="after-${esc(w.fingerprint)}"><span class="skeleton">Checking the price since…</span></div>
+      <p class="faint">Fingerprint <code>${esc(w.fingerprint)}</code><br>
       ${w.solana ? `Recorded on Solana: <a href="${esc(w.solana.explorerUrl)}" rel="noopener">view transaction</a>` : "Not recorded on Solana."}
-      · <a href="/api/warnings/${esc(w.fingerprint)}">warning JSON</a> · <a href="#/?mint=${esc(w.mint)}">brief now</a></p></article>`).join("");
+      · <a href="/api/warnings/${esc(w.fingerprint)}">warning JSON</a> · <a href="#/?mint=${esc(w.mint)}">brief now</a></p></div>`).join("") + `</div>` +
+      `<p class="faint">Price afterwards uses CoinGecko's on-chain hourly candles, refreshed at most hourly. Data provided by <a href="https://www.coingecko.com/en/api" rel="noopener">CoinGecko</a>.</p>`;
+    try {
+      const outcomes = new Map((await api("/api/outcomes")).map((o) => [o.fingerprint, o]));
+      for (const w of list) { const el = document.getElementById(`after-${w.fingerprint}`); if (el) el.innerHTML = renderAfter(outcomes.get(w.fingerprint)); }
+    } catch (err) {
+      document.querySelectorAll(".after").forEach((el) => (el.innerHTML = `<span class="faint">Price afterwards: ${esc(err.message)}</span>`));
+    }
   } catch (err) {
     out.innerHTML = `<p class="error">${esc(err.message)}</p>`;
   }
@@ -187,9 +262,9 @@ function route() {
   const [path, query] = location.hash.replace(/^#/, "").split("?");
   const view = { "/watch": "watch", "/warnings": "warnings", "/about": "about" }[path] ?? "brief";
   document.querySelectorAll("[data-view]").forEach((s) => (s.hidden = s.dataset.view !== view));
-  document.querySelectorAll("nav a").forEach((a) => a.classList.toggle("active", a.dataset.route === view));
+  document.querySelectorAll(".av-nav a").forEach((a) => a.classList.toggle("active", a.dataset.route === view));
   if (view === "brief") { const m = new URLSearchParams(query ?? "").get("mint"); if (m) showBrief(m); }
-  if (view === "watch") renderWatch();
+  if (view === "watch") { takeHandOff(query); renderWatch(); }
   if (view === "warnings") renderWarnings();
   window.scrollTo(0, 0);
 }
