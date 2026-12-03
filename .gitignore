@@ -1,0 +1,9 @@
+node_modules/
+.env
+.env.*
+!.env.example
+# CoinGecko's API terms forbid redistributing data and ask that stored data be
+# refreshed at least every 24 hours, so saved API responses never leave this machine.
+.cache/
+data/raw/
+*.log
