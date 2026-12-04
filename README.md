@@ -4,6 +4,15 @@ An agent that watches a holder's Solana meme tokens, writes sourced briefs, and
 records each warning's fingerprint on Solana. Built for CoinGecko's Long Tail
 hackathon (AI Agents track). Live: https://avoid-sentinel-production.up.railway.app/
 
+Screenshots from the live site, 4 December 2026 (dark theme).
+
+![A brief for a token: risk flags first, then every fact with a numbered receipt](docs/images/sentinel-brief.png)
+*A brief for a token: risk flags first, then every fact with a numbered receipt.*
+
+<img src="docs/images/sentinel-warnings.png" width="49%" alt="Every warning issued, each with its fingerprint recorded on Solana"> <img src="docs/images/sentinel-scorecard.png" width="49%" alt="The daily scorecard: what the price did 7 and 21 days after each warning">
+
+*Left: every warning issued, each with its fingerprint recorded on Solana. Right: the daily scorecard: what the price did 7 and 21 days after each warning.*
+
 ## Using Sentinel
 
 ```bash
