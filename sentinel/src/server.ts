@@ -11,6 +11,9 @@
  * SENTINEL_WALLET_SECRET. With no wallet secret, warnings are kept but not recorded.
  * Optional: TELEGRAM_BOT_TOKEN + TELEGRAM_CHAT_ID post each new warning to a chat.
  * REPEAT_WINNERS_URL changes where briefs read the Repeat Winners feed from.
+ * TELEGRAM_BOT_TOKEN alone also starts the bot's /brief replies (long polling);
+ * SENTINEL_DISABLE_TELEGRAM_BOT=1 turns that off. The daily scorecard is built
+ * and recorded once per UTC day; SENTINEL_DISABLE_SCORECARD=1 turns that off.
  */
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { existsSync, readFileSync, statSync } from "node:fs";
@@ -24,6 +27,10 @@ import { attachChanges, SnapshotStore } from "./compare.js";
 import { Outcomes } from "./outcomes.js";
 import { postToTelegram, telegramConfig } from "./telegram.js";
 import { HttpError } from "../../engine/src/http.js";
+import { buildScorecard, canonicalJson, dailyScorecard, DATE, loadSeries, ScorecardArchive, sha256Hex } from "./scorecard.js";
+import { ModelRegistry } from "./models.js";
+import { solanaChain } from "./memoOnce.js";
+import { TelegramBot } from "./telegramBot.js";
 
 const MINT = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 // Wrapped SOL and the main stablecoins: not meme tokens, so not suggested for a watchlist.
@@ -41,8 +48,18 @@ const snapshots = new SnapshotStore(s.dataDir);
 const outcomes = new Outcomes(cg);
 const telegram = telegramConfig(process.env);
 const port = Number(process.env.PORT ?? 3000);
+const botToken = process.env.TELEGRAM_BOT_TOKEN?.trim();
+const bot = botToken && process.env.SENTINEL_DISABLE_TELEGRAM_BOT !== "1"
+  ? new TelegramBot({ token: botToken, siteUrl: (process.env.SENTINEL_SITE_URL || "https://avoid-sentinel-production.up.railway.app").replace(/\/$/, ""), brief: async (mint) => attachChanges(snapshots, await buildBrief(cg, avoid, mint, { thresholds, avoidSiteUrl: s.avoidSiteUrl, repeatWinners })) })
+  : null;
+if (bot) void bot.run();
 const checkHours = Number(process.env.SENTINEL_CHECK_HOURS ?? 6);
 const walletAddress = s.walletSecret ? keypairFromSecret(s.walletSecret).publicKey.toBase58() : null;
+const archive = new ScorecardArchive(s.dataDir);
+const models = new ModelRegistry(s.dataDir);
+const memoChain = s.walletSecret ? solanaChain({ rpcUrl: s.rpcUrl, cluster: s.cluster, payer: keypairFromSecret(s.walletSecret) }) : null;
+/** Public read-only records that the Verify page on another site reads from the browser. */
+const OPEN = { "access-control-allow-origin": "*" };
 
 // Seed the operator's watchlist from settings (adding is idempotent).
 const seed = (process.env.SENTINEL_WATCHLIST ?? "").split(",").map((x) => x.trim()).filter((x) => MINT.test(x));
@@ -80,7 +97,34 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
   const p = url.pathname;
   if (req.method !== "GET") return send(res, 405, { error: "GET only" });
 
-  if (p === "/api/health") return send(res, 200, { ok: true, cluster: s.cluster, recording: !!walletAddress, wallet: walletAddress, thresholdsAsOf: thresholds?.asOf ?? null, watching: wl.list().length, checkHours });
+  if (p === "/api/health") return send(res, 200, { ok: true, cluster: s.cluster, recording: !!walletAddress, wallet: walletAddress, thresholdsAsOf: thresholds?.asOf ?? null, watching: wl.list().length, checkHours, scorecardDate: archive.dates()[0] ?? null, telegramBot: !!bot }, OPEN);
+
+  if (p === "/api/scorecard") {
+    const date = url.searchParams.get("date");
+    if (date !== null) {
+      if (!DATE.test(date)) return send(res, 400, { error: "Give a date as YYYY-MM-DD." }, OPEN);
+      const text = archive.text(date);
+      if (text === null) return send(res, 404, { error: "No scorecard for that date." }, OPEN);
+      // The exact bytes that were hashed: SHA-256 of this body is the hash in the memo.
+      res.writeHead(200, { "content-type": "application/json; charset=utf-8", "x-content-type-options": "nosniff", "cache-control": "public, max-age=86400, immutable", "x-sha256": sha256Hex(text), ...OPEN });
+      return res.end(text);
+    }
+    const latest = archive.dates()[0];
+    if (!latest) return send(res, 503, { error: "Today's scorecard is being prepared. Try again in a few minutes." }, { "retry-after": "120", ...OPEN });
+    const text = archive.text(latest)!;
+    const rec = archive.record(latest);
+    const history = archive.dates().map((d) => { const r = archive.record(d); return { date: d, sha256: r?.sha256 ?? null, memo: r?.memo ?? null, signature: r?.signature ?? null, explorerUrl: r?.explorerUrl ?? null, recordedAt: r?.recordedAt ?? null, json: `/api/scorecard?date=${d}` }; });
+    return send(res, 200, { date: latest, sha256: sha256Hex(text), memo: rec?.memo ?? null, record: rec ? { signature: rec.signature, cluster: rec.cluster, explorerUrl: rec.explorerUrl, recordedAt: rec.recordedAt, pending: !!rec.pending, note: rec.note } : null, json: `/api/scorecard?date=${latest}`, history, scorecard: JSON.parse(text) }, { "cache-control": "public, max-age=300", ...OPEN });
+  }
+
+  if (p === "/api/models") return send(res, 200, models.list().map((m) => ({ ...m, json: `/api/models/${m.sha256}` })), { "cache-control": "public, max-age=300", ...OPEN });
+  const model = p.match(/^\/api\/models\/([0-9a-f]{64})$/);
+  if (model) {
+    const text = models.text(model[1]!);
+    if (text === null) return send(res, 404, { error: "No model with that hash." }, OPEN);
+    res.writeHead(200, { "content-type": "application/json; charset=utf-8", "x-content-type-options": "nosniff", "cache-control": "public, max-age=86400, immutable", ...OPEN });
+    return res.end(text);
+  }
 
   if (p === "/api/brief") {
     const mint = url.searchParams.get("mint") ?? "";
@@ -110,7 +154,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
 
   if (p === "/api/warnings") {
     const list = wl.warnings().sort((a, b) => b.warning.issuedAt.localeCompare(a.warning.issuedAt));
-    return send(res, 200, list.map((w) => ({ fingerprint: w.fingerprint, mint: w.warning.mint, symbol: w.warning.symbol, issuedAt: w.warning.issuedAt, reasons: w.warning.reasons, solana: w.record ? { signature: w.record.signature, cluster: w.record.cluster, explorerUrl: w.record.explorerUrl, memo: w.record.memo } : null })), { "cache-control": "public, max-age=60" });
+    return send(res, 200, list.map((w) => ({ fingerprint: w.fingerprint, mint: w.warning.mint, symbol: w.warning.symbol, issuedAt: w.warning.issuedAt, reasons: w.warning.reasons, solana: w.record ? { signature: w.record.signature, cluster: w.record.cluster, explorerUrl: w.record.explorerUrl, memo: w.record.memo } : null })), { "cache-control": "public, max-age=60", ...OPEN });
   }
 
   if (p === "/api/outcomes") {
@@ -122,9 +166,14 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
   const one = p.match(/^\/api\/warnings\/([0-9a-f]{64})$/);
   if (one) {
     const w = wl.warnings().find((x) => x.fingerprint === one[1]);
-    if (!w) return send(res, 404, { error: "No warning with that fingerprint." });
+    if (!w) return send(res, 404, { error: "No warning with that fingerprint." }, OPEN);
+    // ?canonical=1: the exact text that was hashed (SHA-256 of this body = the fingerprint).
+    if (url.searchParams.get("canonical") === "1") {
+      res.writeHead(200, { "content-type": "application/json; charset=utf-8", "x-content-type-options": "nosniff", "cache-control": "public, max-age=86400, immutable", ...OPEN });
+      return res.end(canonicalJson(w.warning));
+    }
     // Recompute so a reader can see the stored warning still matches its fingerprint.
-    return send(res, 200, { ...w, fingerprintMatches: fingerprint(w.warning) === w.fingerprint });
+    return send(res, 200, { ...w, fingerprintMatches: fingerprint(w.warning) === w.fingerprint }, OPEN);
   }
 
   if (p.startsWith("/api/")) return send(res, 404, { error: "Not found" });
@@ -137,7 +186,7 @@ createServer((req, res) => {
     console.error("request failed:", req.url, err instanceof HttpError ? `${err.status} ${err.url}` : err);
     if (!res.headersSent) send(res, status, { error: status === 404 ? "Not found at CoinGecko." : "Data source error. Try again shortly." });
   });
-}).listen(port, () => console.log(`Sentinel listening on ${port}; cluster ${s.cluster}; recording ${walletAddress ? "on (" + walletAddress + ")" : "off"}; watching ${wl.list().length}; telegram ${telegram ? "on" : "off"}`));
+}).listen(port, () => console.log(`Sentinel listening on ${port}; cluster ${s.cluster}; recording ${walletAddress ? "on (" + walletAddress + ")" : "off"}; watching ${wl.list().length}; telegram alerts ${telegram ? "on" : "off"}; telegram bot ${bot ? "on" : "off"}`));
 
 // ---- Scheduled check ----
 let running = false;
@@ -159,4 +208,35 @@ async function scheduledCheck() {
 if (process.env.SENTINEL_DISABLE_SCHEDULE !== "1") {
   setTimeout(scheduledCheck, 30_000);
   setInterval(scheduledCheck, checkHours * 3600_000);
+}
+
+// ---- Daily scorecard: built once per UTC day, its hash recorded on Solana at most once per date ----
+let scoring = false;
+async function scorecardStep() {
+  if (scoring) return;
+  scoring = true;
+  try {
+    const now = new Date();
+    const date = now.toISOString().slice(0, 10);
+    // Give CoinGecko half an hour after midnight UTC to finish yesterday's daily candle.
+    if (!archive.has(date) && now.getUTCHours() === 0 && now.getUTCMinutes() < 30) return;
+    const r = await dailyScorecard({
+      archive, date, chain: memoChain,
+      build: async () => {
+        const warnings = wl.warnings().map((w) => ({ fingerprint: w.fingerprint, mint: w.warning.mint, symbol: w.warning.symbol, issuedAt: w.warning.issuedAt }));
+        const nowMs = Date.now();
+        const series = await loadSeries(cg, [...wl.list().map((e) => e.mint), ...warnings.map((w) => w.mint)], nowMs);
+        return buildScorecard({ date, generatedAt: new Date(nowMs).toISOString(), nowMs, warnings, series, models: models.list() });
+      },
+    });
+    if (r.result.action !== "already_recorded") console.log(`scorecard ${r.date} ${r.sha256.slice(0, 16)}: ${r.result.action}${r.result.record.explorerUrl ? " " + r.result.record.explorerUrl : ""}${r.result.error ? " (" + r.result.error + ")" : ""}`);
+  } catch (err) {
+    console.error("scorecard failed:", err instanceof HttpError ? `${err.status} ${err.url}` : (err as Error)?.message ?? err);
+  } finally {
+    scoring = false;
+  }
+}
+if (process.env.SENTINEL_DISABLE_SCORECARD !== "1") {
+  setTimeout(scorecardStep, Number(process.env.SENTINEL_SCORECARD_DELAY_MS ?? 90_000));
+  setInterval(scorecardStep, 15 * 60_000);
 }

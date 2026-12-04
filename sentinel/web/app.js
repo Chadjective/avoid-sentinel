@@ -285,15 +285,85 @@ async function renderWarnings() {
   }
 }
 
+// ---------- public scorecard ----------
+const day = (d) => new Date(`${d}T00:00:00Z`).toLocaleDateString(undefined, { dateStyle: "medium", timeZone: "UTC" });
+const rate = (fell, n) => (n ? `${((fell / n) * 100).toFixed(1)}%` : "—");
+function horizonCell(h) {
+  if (h.status === "done") return `<span class="num ${h.change < 0 ? "down" : h.change > 0 ? "up" : ""}">${pct(h.change)}</span>`;
+  if (h.status === "too_early") return `<span class="faint">too early<br><small>ready ${esc(day(h.readyOn))}</small></span>`;
+  return `<span class="faint">no data</span>`;
+}
+function fellCell(f) {
+  if (f.status === "yes") return `<span class="av-tag critical">Yes</span><div class="faint small">${esc(day(f.day))}${f.windowComplete ? "" : " · window still open, not counted yet"}</div>`;
+  if (f.status === "no") return `<span class="av-tag neutral">No</span><div class="faint small">lowest ${pct(f.lowest)}</div>`;
+  if (f.status === "too_early") return `<span class="faint">too early</span><div class="faint small">${f.lowestSoFar === null ? "" : `lowest so far ${pct(f.lowestSoFar)} · `}complete ${esc(day(f.completeOn))}</div>`;
+  return `<span class="faint">no data</span>`;
+}
+
+async function renderScorecard() {
+  const out = $("#scorecard-out");
+  out.innerHTML = `<p class="skeleton">Loading…</p>`;
+  let r;
+  try { r = await api("/api/scorecard"); }
+  catch (err) { out.innerHTML = `<p class="error">${esc(err.message)}</p>`; return; }
+  const sc = r.scorecard, c = sc.comparison, w = c.warnings, o = c.ordinaryDays;
+  const rc = new Map(sc.receipts.map((x, i) => [x.id, { ...x, n: i + 1 }]));
+  const ref = (id) => (rc.has(id) ? `<sup class="rc"><a href="#sc-rc-${rc.get(id).n}" data-receipt>[${rc.get(id).n}]</a></sup>` : "");
+
+  let h = `<div class="av-callout ${c.tooSmall ? "warning" : "info"}"><p class="av-label">${c.tooSmall ? "Sample too small to judge" : "Result so far"}</p><p class="sc-sentence">${esc(c.sentence)}</p></div>`;
+  h += `<div class="av-stats sc-stats">
+    <div class="av-stat"><div class="num">${w.resolved}<small> of ${w.total}</small></div><div class="cap">warnings with a full 21 days</div></div>
+    <div class="av-stat"><div class="num">${rate(w.fell, w.resolved)}</div><div class="cap">of those fell 50% within 21 days${w.resolved ? ` (${w.fell} of ${w.resolved})` : ""}</div></div>
+    <div class="av-stat"><div class="num">${rate(o.fell, o.startDays)}</div><div class="cap">of ordinary days fell 50% within 21 days (${o.fell.toLocaleString("en-US")} of ${o.startDays.toLocaleString("en-US")})</div></div>
+  </div>`;
+  h += `<p class="faint">Ordinary days: ${o.tokens} watched token${o.tokens === 1 ? "" : "s"}, every day from ${esc(day(o.fromDay))} to ${esc(day(o.toDay))} with a daily close, excluding days a warning started from. Neighbouring days share most of their 21-day window, so they are not independent.${w.earlyHits ? ` ${w.earlyHits} warning${w.earlyHits === 1 ? " has" : "s have"} already fallen 50% but ${w.earlyHits === 1 ? "is" : "are"} not counted until the 21 days end.` : ""}</p>`;
+
+  h += `<p class="av-label">Every warning</p>`;
+  if (!sc.warnings.length) h += `<p class="faint">No warnings yet.</p>`;
+  else {
+    h += `<div class="av-table-wrap"><table class="av-table sc-table"><thead><tr><th>Token</th><th>Warned</th><th class="num">7 days</th><th class="num">21 days</th><th>Fell 50% within 21 days</th></tr></thead><tbody>`;
+    for (const x of sc.warnings) {
+      h += `<tr><td><b>${esc(x.symbol ?? short(x.mint))}</b>${ref(x.receipt)}<div class="faint small"><a href="#/?mint=${esc(x.mint)}">brief</a> · <a href="/api/warnings/${esc(x.fingerprint)}">warning</a></div></td>`;
+      h += `<td data-label="Warned">${esc(when(x.issuedAt))}<div class="faint small">${x.startDay ? `from the ${esc(day(x.startDay))} close` : esc(x.note ?? "")}</div></td>`;
+      h += `<td class="num" data-label="7 days">${horizonCell(x.d7)}</td><td class="num" data-label="21 days">${horizonCell(x.d21)}</td><td data-label="Fell 50% within 21 days">${fellCell(x.fell50)}</td></tr>`;
+    }
+    h += `</tbody></table></div>`;
+    h += `<p class="faint">Change from the close of the last full day before the warning to the close 7 and 21 days later, in dollars. "Too early" until that day has closed.</p>`;
+  }
+
+  h += `<p class="av-label">Registered models</p>`;
+  h += sc.models.length
+    ? `<div class="av-rows compact">${sc.models.map((m) => `<div class="av-row"><b>${esc(m.name)}</b><span class="grow faint small">${m.registeredAt ? `registered ${esc(when(m.registeredAt))} · <a href="${esc(m.explorerUrl)}" rel="noopener">transaction</a>` : "not recorded on Solana yet, so not registered"} · <a href="/api/models/${esc(m.sha256)}">model file</a> · sha256 <code>${esc(m.sha256.slice(0, 16))}…</code></span></div>`).join("")}</div>`
+    : `<p class="faint">No model registered yet. Today's warnings come from the fixed thresholds of Long Tail Ledger's study.</p>`;
+  h += `<p class="faint">${esc(sc.modelRule)}</p>`;
+
+  h += `<p class="av-label">This scorecard on Solana</p>`;
+  const rec = r.record;
+  h += `<div class="av-table-wrap"><table class="av-table"><tbody>
+    <tr><td>Date</td><td>${esc(r.date)} · built ${esc(when(sc.generatedAt))}</td></tr>
+    <tr><td>SHA-256</td><td><code>${esc(r.sha256)}</code></td></tr>
+    <tr><td>Memo</td><td><code>${esc(r.memo ?? "—")}</code></td></tr>
+    <tr><td>Transaction</td><td>${rec?.signature ? `<a href="${esc(rec.explorerUrl)}" rel="noopener">view on Solana Explorer</a>` : rec?.pending ? "sent, waiting for confirmation" : esc(rec?.note ?? "not recorded")}</td></tr>
+    <tr><td>Exact JSON</td><td><a href="${esc(r.json)}">${esc(r.json)}</a></td></tr>
+  </tbody></table></div>`;
+  h += `<p class="faint">The SHA-256 of that JSON, byte for byte, is the hash in the memo. <a href="https://long-tail-ledger-production.up.railway.app/#/verify" rel="noopener">Verify it in your browser →</a></p>`;
+  if (r.history.length > 1) h += `<details class="receipts"><summary>Earlier scorecards (${r.history.length - 1})</summary><ol>${r.history.slice(1).map((d) => `<li>${esc(d.date)} · <a href="${esc(d.json)}">JSON</a>${d.explorerUrl ? ` · <a href="${esc(d.explorerUrl)}" rel="noopener">transaction</a>` : ""}</li>`).join("")}</ol></details>`;
+
+  h += `<details class="receipts"><summary>${sc.receipts.length} receipts (one daily price series per token)</summary><ol>${sc.receipts.map((x, i) => `<li id="sc-rc-${i + 1}">${esc(x.mint)} · ${esc(x.endpoint)} · fetched ${esc(x.fetchedAt)}<br>${esc(x.url)}<br>sha256 ${esc(x.bodySha256)}</li>`).join("")}</ol></details>`;
+  h += `<p class="faint">Rebuilt once a day (UTC); warnings issued after ${esc(when(sc.generatedAt))} appear in the next day's scorecard. Measured outcomes, not predictions. Not financial advice. Data provided by <a href="https://www.coingecko.com/en/api" rel="noopener">CoinGecko</a>.</p>`;
+  out.innerHTML = `<article class="av-card">${h}</article>`;
+}
+
 // ---------- router ----------
 function route() {
   const [path, query] = location.hash.replace(/^#/, "").split("?");
-  const view = { "/watch": "watch", "/warnings": "warnings", "/about": "about" }[path] ?? "brief";
+  const view = { "/watch": "watch", "/warnings": "warnings", "/scorecard": "scorecard", "/about": "about" }[path] ?? "brief";
   document.querySelectorAll("[data-view]").forEach((s) => (s.hidden = s.dataset.view !== view));
   document.querySelectorAll(".av-nav a").forEach((a) => a.classList.toggle("active", a.dataset.route === view));
   if (view === "brief") { const m = new URLSearchParams(query ?? "").get("mint"); if (m) showBrief(m); }
   if (view === "watch") { takeHandOff(query); renderWatch(); }
   if (view === "warnings") renderWarnings();
+  if (view === "scorecard") renderScorecard();
   window.scrollTo(0, 0);
 }
 window.addEventListener("hashchange", route);

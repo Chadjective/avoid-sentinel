@@ -20,6 +20,7 @@
     <a href="#/" data-route="brief">Brief</a>
     <a href="#/watch" data-route="watch">My watchlist</a>
     <a href="#/warnings" data-route="warnings">Warnings</a>
+    <a href="#/scorecard" data-route="scorecard">Scorecard</a>
     <a href="#/about" data-route="about">How it works</a>
   </nav>
   <button class="av-theme-toggle" data-theme-toggle aria-label="Switch light or dark" title="Light / dark">
@@ -64,6 +65,13 @@
     <div id="warnings-out"></div>
   </section>
 
+  <section data-view="scorecard" hidden>
+    <p class="av-label">Scorecard</p>
+    <h1>An agent that grades itself</h1>
+    <p class="lede left">Every warning Sentinel has issued, with what the price did 7 and 21 days later, wrong calls included. Next to it, how often the same tokens fell by half on ordinary days. Rebuilt once a day; each day's scorecard is fingerprinted on Solana so it cannot be quietly rewritten.</p>
+    <div id="scorecard-out"><p class="skeleton">Loading…</p></div>
+  </section>
+
   <section data-view="about" hidden>
     <p class="av-label">How it works</p>
     <h1>Measured signs, sourced figures</h1>
@@ -84,6 +92,10 @@
       <p>Every figure is numbered. The number links to the exact request, the time it was made and the SHA-256 fingerprint of the response.</p>
       <h2>Warnings on Solana</h2>
       <p>A warning is recorded with SPL Memo as <code>avoid-sentinel:v1:&lt;token&gt;:&lt;fingerprint&gt;</code>. To check one, recompute the SHA-256 of the warning's JSON (keys sorted) and compare it with the memo in the transaction.</p>
+      <h2>The scorecard</h2>
+      <p>Once a day Sentinel grades its own warnings: the price change 7 and 21 days after each one, and whether the token fell 50% or more at any daily close within 21 days. For comparison, the same rule is applied to every ordinary day of the watched tokens over the last 180 days. Until enough warnings have a full 21 days behind them, the scorecard says the sample is too small to judge. Its fingerprint is recorded as <code>avoid-sentinel-scorecard:v1:&lt;date&gt;:&lt;sha256&gt;</code>; any future warning model is registered first as <code>avoid-sentinel-model:v1:&lt;name&gt;:&lt;sha256&gt;</code> and scored only on warnings issued after that.</p>
+      <h2>Telegram</h2>
+      <p>Send the Sentinel bot <code>/brief &lt;token address&gt;</code> in a direct message for a short brief with links to the full brief and its receipts. Up to 5 briefs per hour.</p>
       <h2>Limits</h2>
       <p>These are measured signs, not predictions, and not financial advice. The best single sign caught 63% of past collapses and also fired on 16% of tokens that never collapsed.</p>
       <p>Also available as an MCP server for AI assistants. Source: <a href="https://github.com/chadjective/avoid-sentinel">github.com/chadjective/avoid-sentinel</a>.</p>
@@ -92,7 +104,7 @@
 </main>
 
 <footer class="av-footer">
-  <div class="av-family"><a href="https://avoid.net">AVOID.NET</a> · <a href="https://avoid-sentinel-production.up.railway.app/">Sentinel</a> · <a href="https://wallet-hindsight-production.up.railway.app/">Wallet Hindsight</a> · <a href="https://repeat-winners-production.up.railway.app/">Repeat Winners</a> · <a href="https://long-tail-ledger-production.up.railway.app/">Long Tail Ledger</a></div>
+  <div class="av-family"><a href="https://avoid.net">AVOID.NET</a> · <a href="https://avoid-sentinel-production.up.railway.app/">Sentinel</a> · <a href="https://wallet-hindsight-production.up.railway.app/">Wallet Hindsight</a> · <a href="https://repeat-winners-production.up.railway.app/">Repeat Winners</a> · <a href="https://long-tail-ledger-production.up.railway.app/">Long Tail Ledger</a> · <a href="https://long-tail-ledger-production.up.railway.app/#/verify">Verify</a></div>
   Data provided by <a href="https://www.coingecko.com/en/api">CoinGecko</a> · Not financial advice · MIT licence
 </footer>
 <script src="/app.js" type="module"></script>

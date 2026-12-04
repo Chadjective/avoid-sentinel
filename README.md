@@ -15,6 +15,7 @@ npm run watch -- check                    # check them now; new warnings are sav
 npm run watch -- check --record           # ...and recorded on Solana (needs a wallet)
 npm run sentinel -- verify <warning.json> <signature>
 npm run mcp                               # run as an MCP server (stdio)
+npm run register-model -- <model.json>    # pre-register a warning model on Solana (--dry-run: hash only)
 ```
 
 **What Sentinel checks.** Current facts (holders, top-10 share, developer
@@ -80,12 +81,63 @@ CoinGecko's hourly SOL prices), recomputed at most hourly (`/api/outcomes`).
 browser watchlist (invalid addresses are skipped) and then removes the
 parameter from the address bar. Wallet Hindsight links here.
 
+**Public scorecard (`#/scorecard`, `GET /api/scorecard`).** Sentinel grades
+its own warnings in public, wrong ones included. For every issued warning: the
+price change 7 and 21 days later and whether the token fell 50% or more at any
+daily close within 21 days. Prices are CoinGecko on-chain daily candles (USD,
+`/onchain/networks/solana/tokens/{mint}/ohlcv/day`, one call per watched token
+per day), complete days only, each series with its receipt. The start point is
+the close of the last full day before the warning (at most 3 days earlier, else
+"no data"); a result says "too early" until its day has closed. An early fall is
+shown but counted only once the 21 days are over, so early hits cannot inflate
+the rate.
+
+For comparison, the same rule runs from ordinary days: for every watched token,
+every day of the last 180 days with a close and a complete 21-day window after
+it, except days a warning started from, using the same price series. The two
+rates are shown side by side with their counts and one plain sentence. Until at
+least 30 warnings have a full 21-day result the scorecard says the sample is too
+small to judge and shows the number; it never claims the warnings work. (Ordinary
+days overlap, so they are not independent; the page says so.)
+
+The scorecard is built once per UTC day (from 00:30 UTC, checked every 15 minutes),
+saved in `SENTINEL_DATA_DIR/scorecards/<date>.json` as the exact canonical text
+that was hashed, and recorded on Solana (see "Verifying records"). The saved file
+holds only derived figures (percentages, counts, dates) and receipts, never raw
+CoinGecko prices. Each date is recorded at most once across restarts: the
+transaction is signed and its signature saved before it is sent, and after a
+restart a saved signature is looked up on chain; it is re-sent only if its
+blockhash expired without it landing. `SENTINEL_DISABLE_SCORECARD=1` turns this off.
+
+**Pre-registered models.** A future warning model (a JSON file with a `name`)
+is registered before use with `npm run register-model -- <model.json>`, run where
+the server's data directory lives: the canonical file is kept in
+`SENTINEL_DATA_DIR/models/` and its hash recorded on Solana. The scorecard lists
+each registered model with the time its record was confirmed, and a model is
+scored only on warnings issued after that. No model is registered yet.
+
 **MCP tools:** `brief_token`, `watch_tokens`, `unwatch_token`,
 `check_watchlist`, `list_warnings` (optionally with price after),
 `verify_warning`, `explain_rule` (also explains `repeat_winners_selling` and
 `possible_insiders_selling`).
 
-## Telegram alerts (optional)
+## Telegram (optional)
+
+**`/brief` by direct message.** With `TELEGRAM_BOT_TOKEN` set, the server also
+answers direct messages by long polling (`getUpdates`, 50-second timeout):
+`/brief <token address>` (or just the address) returns a short plain-text brief:
+the verdict, what changed, risk flags, key facts, and links to the full brief
+page and its receipts (`/api/brief?mint=`). `/start` and `/help` explain usage
+and say it is not financial advice. The address is checked (base58, 32 to 44
+characters) before any CoinGecko call; each Telegram user gets 5 briefs per hour
+and all users together 60. In groups the bot answers only commands addressed to
+it (`/brief@<bot username>`); channel posts and messages older than 15 minutes
+are ignored. Message text, user ids and chat ids are never logged, and the token
+is scrubbed from any error. If a webhook is set for the bot, or another process
+polls it, Telegram answers 409 and the bot keeps retrying.
+`SENTINEL_DISABLE_TELEGRAM_BOT=1` turns the bot off.
+
+**Alerts to a chat.**
 
 When both `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` are set, the server's
 scheduled check (and `npm run watch -- check --record`) posts each new warning
@@ -104,6 +156,31 @@ transaction. With either unset, nothing is sent. The bot token is never logged.
 4. Set `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` in the hosting settings (never
    in the repository). `SENTINEL_SITE_URL` changes the brief link if Sentinel is
    hosted somewhere else.
+
+## Verifying records
+
+All three memos are written with the SPL Memo program
+(`MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr`) by the wallet shown at
+`/api/health`. "Canonical JSON" means: object keys sorted (by UTF-16 code
+unit, JavaScript's default sort) at every level, no whitespace, array order
+kept, fields whose value is `undefined` dropped, numbers and strings exactly as
+`JSON.stringify` writes them. Re-serialising a parsed API response this way in
+a browser gives the same text. Hashes are lowercase hex SHA-256 of the UTF-8 text.
+
+| Record | Memo | What is hashed | Where to get it |
+|---|---|---|---|
+| Warning | `avoid-sentinel:v1:<mint>:<sha256>` | canonical JSON of the `warning` object | `GET /api/warnings/<sha256>` returns `{ fingerprint, warning, record, fingerprintMatches }`: hash canonical(`warning`). `GET /api/warnings/<sha256>?canonical=1` returns the exact hashed text. |
+| Daily scorecard | `avoid-sentinel-scorecard:v1:<YYYY-MM-DD>:<sha256>` | the whole scorecard, canonical JSON | `GET /api/scorecard?date=YYYY-MM-DD` returns the exact hashed bytes (also in the `x-sha256` header). `GET /api/scorecard` gives the latest date, hash, memo, transaction and every earlier date. |
+| Model registration | `avoid-sentinel-model:v1:<name>:<sha256>` | the model file, canonical JSON | `GET /api/models` lists them; `GET /api/models/<sha256>` returns the exact hashed text. |
+
+To verify: fetch the JSON, compute the SHA-256 (of the body as served for the
+`?date=`, `?canonical=1` and `/api/models/<sha256>` endpoints, or of the
+canonical JSON of the parsed object), then open the transaction and check that
+its memo carries the same hash. The block time shows the record existed then.
+These endpoints and `/api/warnings` and `/api/health` send
+`access-control-allow-origin: *` so a verify page on another site can read them;
+the [AVOID.NET Verify page](https://long-tail-ledger-production.up.railway.app/#/verify)
+does this in the browser.
 
 ## Shared data engine (`engine/`)
 

@@ -48,3 +48,20 @@ code { word-break: break-all; }
 /* Repeat Winners section */
 .rw-stats { margin: 10px 0; }
 .rw-stats .num small { font-size: 0.6em; color: var(--c-text-muted); }
+
+/* Scorecard */
+.sc-sentence { margin: 0; font-family: var(--font-sans, inherit); line-height: 1.55; }
+.sc-stats { margin: 14px 0 8px; }
+.av-stat .num small { font-size: 0.55em; color: var(--c-text-muted); font-weight: 500; }
+.sc-table td small { font-size: 11px; }
+.sc-table .av-tag { margin-bottom: 2px; }
+@media (max-width: 640px) {
+  .sc-table thead { display: none; }
+  .sc-table, .sc-table tbody, .sc-table tr, .sc-table td { display: block; width: 100%; }
+  .sc-table tr { border-bottom: var(--dash); padding: 8px 0; }
+  .sc-table td { border: 0; padding: 3px 0; }
+  .sc-table td.num { text-align: left; white-space: normal; }
+  .sc-table td[data-label]::before { content: attr(data-label); display: block; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--c-text-muted); }
+  .sc-table td.num br { display: none; }
+  .sc-table td.num small::before { content: " · "; }
+}
