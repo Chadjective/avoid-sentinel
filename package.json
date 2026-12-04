@@ -16,7 +16,8 @@
     "watch": "tsx sentinel/src/cli.ts watch",
     "sentinel": "tsx sentinel/src/cli.ts",
     "mcp": "tsx sentinel/src/mcp.ts",
-    "start": "tsx sentinel/src/server.ts"
+    "start": "tsx sentinel/src/server.ts",
+    "register-model": "tsx sentinel/src/registerModel.ts"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",

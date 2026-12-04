@@ -11,6 +11,11 @@ data/raw/
 # Sentinel local state and wallets
 data/watchlist.json
 data/warnings/
+data/scorecards/
+data/scorecard-records.json
+data/models/
+data/model-records.json
+*.tmp
 *.wallet.json
 wallets/
 screenshots/
