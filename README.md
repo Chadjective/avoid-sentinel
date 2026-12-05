@@ -13,6 +13,10 @@ Screenshots from the live site, 4 December 2026 (dark theme).
 
 *Left: every warning issued, each with its fingerprint recorded on Solana. Right: the daily scorecard: what the price did 7 and 21 days after each warning.*
 
+## Built for this hackathon
+
+A new project, entered in the **AI Agents** track only. All of the code in this repository was written for CoinGecko's Long Tail hackathon, starting on 3 December 2026 (see the commit history). [AVOID.NET](https://avoid.net), an existing crypto risk index, is used only as an outside data source (its public API for trust scores and dated events), the same way CoinGecko is. Nothing here changes it, and the only thing taken from it is its colour and font settings, copied into the shared style file (`avoid-theme.css`). It shares a small data library (`engine/`, written on 3 December) and the visual style with the other AVOID.NET family entries, each a separate product in a different track: AVOID Sentinel (AI Agents), Long Tail Ledger (Analytics), Wallet Hindsight (Consumer) and Repeat Winners (Trading).
+
 ## Using Sentinel
 
 ```bash
