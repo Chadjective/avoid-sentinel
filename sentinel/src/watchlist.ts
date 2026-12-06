@@ -15,7 +15,8 @@ import { fingerprint, keypairFromSecret, recordOnSolana, warningFromBrief, type 
 
 /** Per rule: when it last went into a warning, at what figure, and whether it was firing at the last check. */
 export interface RuleState { lastFiredAt: string; lastFiredValue: number | null; firingAtLastCheck: boolean }
-export interface WatchEntry { mint: string; addedAt: string; lastCheckedAt?: string; lastDecision?: string; lastReasons?: string[]; rules?: Record<string, RuleState> }
+/** `source: "public"` = added by a visitor (capped, expires at `expiresAt`); absent = the operator's list, kept until removed. */
+export interface WatchEntry { mint: string; addedAt: string; source?: "public"; expiresAt?: string; lastCheckedAt?: string; lastDecision?: string; lastReasons?: string[]; rules?: Record<string, RuleState> }
 export interface IssuedWarning { fingerprint: string; warning: Warning; record: Recorded | null; recordError?: string }
 
 export class Watchlist {
@@ -28,6 +29,19 @@ export class Watchlist {
     this.save(e); return e;
   }
   remove(mint: string) { this.save(this.list().filter((x) => x.mint !== mint)); }
+  /** Add a visitor's token, or push back the expiry of one a visitor added before. Never touches operator entries. */
+  addPublic(mint: string, expiresAt: string, now = new Date()) {
+    const e = this.list(); const found = e.find((x) => x.mint === mint);
+    if (!found) e.push({ mint, addedAt: now.toISOString(), source: "public", expiresAt });
+    else if (found.source === "public") found.expiresAt = expiresAt;
+    this.save(e);
+  }
+  /** Drop visitor-added tokens past their expiry. Their warnings are kept. */
+  expirePublic(now = new Date()): string[] {
+    const e = this.list(); const gone = e.filter((x) => x.source === "public" && x.expiresAt && Date.parse(x.expiresAt) <= now.getTime());
+    if (gone.length) this.save(e.filter((x) => !gone.includes(x)));
+    return gone.map((x) => x.mint);
+  }
   saveWarning(w: IssuedWarning) {
     const d = join(this.dir, "warnings"); mkdirSync(d, { recursive: true });
     writeFileSync(join(d, `${w.fingerprint}.json`), JSON.stringify(w, null, 1));

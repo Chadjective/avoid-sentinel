@@ -129,10 +129,33 @@ the server's data directory lives: the canonical file is kept in
 each registered model with the time its record was confirmed, and a model is
 scored only on warnings issued after that. No model is registered yet.
 
-**MCP tools:** `brief_token`, `watch_tokens`, `unwatch_token`,
+**MCP tools (local, `npm run mcp`):** `brief_token`, `watch_tokens`, `unwatch_token`,
 `check_watchlist`, `list_warnings` (optionally with price after),
 `verify_warning`, `explain_rule` (also explains `repeat_winners_selling` and
 `possible_insiders_selling`).
+
+**Hosted MCP server, open to anyone.** The live server also speaks MCP over
+HTTP at `https://avoid-sentinel-production.up.railway.app/mcp` (stateless
+Streamable HTTP, POST only). In Claude, add it as a custom connector with that
+URL; no sign-in. It offers `brief_token`, `watch_tokens`, `watchlist`,
+`list_warnings`, `explain_rule` and `verify_warning`. Visitors can add tokens to
+the shared watchlist, with caps so one person cannot fill it:
+
+| Cap | Value |
+|---|---|
+| New or renewed tokens per person per UTC day | 3 |
+| New visitor tokens per UTC day, everyone together | 20 |
+| Visitor tokens watched at once | 100 |
+| How long a visitor token is watched | 30 days (adding it again renews) |
+| Tokens per request | 5 |
+
+A token is added only if CoinGecko has on-chain data for it. "Person" means a
+salted hash of the connecting IP address; the address itself is never stored,
+and the day log keeps only the current day. Visitors cannot remove tokens or
+touch the operator's list. Warnings for visitor tokens go to the same Telegram
+channel and are recorded on Solana like any other. The same adding is available
+as `POST /api/watch` with `{"mints": [...]}`, and `/api/health` shows today's
+count.
 
 ## Telegram (optional)
 

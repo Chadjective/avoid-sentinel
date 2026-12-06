@@ -31,6 +31,10 @@ import { buildScorecard, canonicalJson, dailyScorecard, DATE, loadSeries, Scorec
 import { ModelRegistry } from "./models.js";
 import { solanaChain } from "./memoOnce.js";
 import { TelegramBot } from "./telegramBot.js";
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import { registerTools } from "./mcpTools.js";
+import { describeAdd, PublicWatch, type Validate } from "./publicWatch.js";
 
 const MINT = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 // Wrapped SOL and the main stablecoins: not meme tokens, so not suggested for a watchlist.
@@ -60,6 +64,16 @@ const models = new ModelRegistry(s.dataDir);
 const memoChain = s.walletSecret ? solanaChain({ rpcUrl: s.rpcUrl, cluster: s.cluster, payer: keypairFromSecret(s.walletSecret) }) : null;
 /** Public read-only records that the Verify page on another site reads from the browser. */
 const OPEN = { "access-control-allow-origin": "*" };
+const publicWatch = new PublicWatch(wl, s.dataDir);
+/** A visitor's token is accepted only if CoinGecko has on-chain data for it on Solana. */
+const validateToken: Validate = async (mint) => {
+  try {
+    const a = (await cg.tokenInfo(mint)).data?.data?.attributes;
+    return a?.name || a?.symbol ? { ok: true, symbol: a.symbol ?? null } : { ok: false, reason: "CoinGecko has no on-chain data for that address" };
+  } catch (err) {
+    return { ok: false, reason: err instanceof HttpError && err.status === 404 ? "CoinGecko has no on-chain data for that address" : "could not check it with CoinGecko just now; try again later" };
+  }
+};
 
 // Seed the operator's watchlist from settings (adding is idempotent).
 const seed = (process.env.SENTINEL_WATCHLIST ?? "").split(",").map((x) => x.trim()).filter((x) => MINT.test(x));
@@ -90,14 +104,49 @@ function serveStatic(path: string, res: ServerResponse) {
   res.end(readFileSync(file));
 }
 
-const clientIp = (req: IncomingMessage) => String(req.headers["x-forwarded-for"] ?? req.socket.remoteAddress ?? "?").split(",")[0]!.trim();
+function readBody(req: IncomingMessage, max: number): Promise<string> {
+  return new Promise((resolve, reject) => {
+    let size = 0; const chunks: Buffer[] = [];
+    req.on("data", (c: Buffer) => { size += c.length; if (size > max) { reject(new Error("too large")); req.destroy(); } else chunks.push(c); });
+    req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
+    req.on("error", reject);
+  });
+}
+
+/** The visitor's address as Railway's proxy saw it: the LAST x-forwarded-for entry (earlier ones are whatever the client sent). */
+const clientIp = (req: IncomingMessage) => String(req.headers["x-forwarded-for"] ?? req.socket.remoteAddress ?? "?").split(",").at(-1)!.trim();
 
 async function handle(req: IncomingMessage, res: ServerResponse) {
   const url = new URL(req.url ?? "/", "http://local");
   const p = url.pathname;
+
+  // Hosted MCP server (Streamable HTTP, stateless): the same tools as `npm run mcp`, public mode.
+  if (p === "/mcp") {
+    if (req.method !== "POST") return send(res, 405, { error: "This MCP server takes POST requests (Streamable HTTP, stateless)." }, { allow: "POST" });
+    const ip = clientIp(req);
+    if (!allowed(`mcp:${ip}`, 240)) return send(res, 429, { error: "Too many requests this hour." });
+    const server = new McpServer({ name: "avoid-sentinel", version: "0.2.0" });
+    registerTools(server, { cg, avoid, thresholds, repeatWinners, wl, snapshots, outcomes, avoidSiteUrl: s.avoidSiteUrl, rpcUrl: s.rpcUrl },
+      { mode: "public", publicWatch, validate: validateToken, ip, allow: (kind) => allowed(ip, kind === "brief" ? 30 : 10) });
+    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+    res.on("close", () => { void transport.close(); void server.close(); });
+    await server.connect(transport);
+    return transport.handleRequest(req, res);
+  }
+
+  // Ask Sentinel to watch tokens for everyone (the website's form). Same limits as the MCP tool.
+  if (p === "/api/watch" && req.method === "POST") {
+    const body = await readBody(req, 4096).catch(() => null);
+    let mints: unknown;
+    try { mints = body === null ? null : JSON.parse(body).mints; } catch { mints = null; }
+    if (!Array.isArray(mints) || !mints.length || mints.length > 5 || !mints.every((m) => typeof m === "string" && MINT.test(m))) return send(res, 400, { error: "Send {\"mints\": [up to 5 Solana token addresses]}." });
+    const r = await publicWatch.add(mints as string[], clientIp(req), validateToken);
+    return send(res, 200, { ...r, message: describeAdd(r) });
+  }
+
   if (req.method !== "GET") return send(res, 405, { error: "GET only" });
 
-  if (p === "/api/health") return send(res, 200, { ok: true, cluster: s.cluster, recording: !!walletAddress, wallet: walletAddress, thresholdsAsOf: thresholds?.asOf ?? null, watching: wl.list().length, checkHours, scorecardDate: archive.dates()[0] ?? null, telegramBot: !!bot }, OPEN);
+  if (p === "/api/health") return send(res, 200, { ok: true, cluster: s.cluster, recording: !!walletAddress, wallet: walletAddress, thresholdsAsOf: thresholds?.asOf ?? null, watching: wl.list().length, publicWatch: publicWatch.status(), checkHours, scorecardDate: archive.dates()[0] ?? null, telegramBot: !!bot }, OPEN);
 
   if (p === "/api/scorecard") {
     const date = url.searchParams.get("date");
@@ -150,7 +199,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     return send(res, 200, { wallet, tokens });
   }
 
-  if (p === "/api/watchlist") return send(res, 200, wl.list().map((e) => ({ mint: e.mint, lastCheckedAt: e.lastCheckedAt ?? null, lastDecision: e.lastDecision ?? null })), { "cache-control": "public, max-age=60" });
+  if (p === "/api/watchlist") return send(res, 200, wl.list().map((e) => ({ mint: e.mint, addedBy: e.source === "public" ? "visitor" : "sentinel", expiresAt: e.expiresAt ?? null, lastCheckedAt: e.lastCheckedAt ?? null, lastDecision: e.lastDecision ?? null })), { "cache-control": "public, max-age=60" });
 
   if (p === "/api/warnings") {
     const list = wl.warnings().sort((a, b) => b.warning.issuedAt.localeCompare(a.warning.issuedAt));
@@ -195,6 +244,8 @@ async function scheduledCheck() {
   running = true;
   const started = Date.now();
   try {
+    const expired = wl.expirePublic();
+    if (expired.length) console.log(`visitor-added tokens expired: ${expired.length}`);
     const r = await runCheck({ cg, avoid, thresholds, watchlist: wl, record: !!s.walletSecret, solana: { rpcUrl: s.rpcUrl, cluster: s.cluster, walletSecret: s.walletSecret }, avoidSiteUrl: s.avoidSiteUrl, notify: telegram ? (w) => postToTelegram(w, telegram) : undefined });
     const counts = r.briefs.reduce<Record<string, number>>((m, b) => ((m[b.decision] = (m[b.decision] ?? 0) + 1), m), {});
     console.log(`check done in ${Math.round((Date.now() - started) / 1000)}s: ${JSON.stringify(counts)}; new warnings ${r.issued.length}`);
