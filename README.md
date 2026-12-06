@@ -129,6 +129,12 @@ the server's data directory lives: the canonical file is kept in
 each registered model with the time its record was confirmed, and a model is
 scored only on warnings issued after that. No model is registered yet.
 
+**No warnings after a collapse (from 6 Dec 2026).** Once a token has collapsed
+(on some day at or below 10% of its highest daily price so far), the measured
+signs stop warning for it: the study measured only the run-up to a collapse, and
+replays showed most warnings came after one. The brief still reports the collapse,
+AVOID.NET events still warn, and the scorecard lists the change.
+
 **Replay: would Sentinel have warned?** `/#/replay` (and `GET /api/replay?mint=`)
 replays a token's whole daily price history one day at a time, using only what
 was known on each day, the same price rules and the same quiet period as the live

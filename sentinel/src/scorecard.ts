@@ -176,6 +176,7 @@ export interface Scorecard {
   };
   models: ModelEntry[];
   modelRule: string;
+  ruleChanges: { from: string; change: string }[];
   receipts: ScorecardReceipt[];
   attribution: string;
 }
@@ -197,6 +198,10 @@ export function comparisonSentence(c: { resolved: number; fell: number; rate: nu
 }
 
 export const MODEL_RULE = "A registered model is scored only on warnings issued after its registration was confirmed on Solana. Its file and hash were fixed before those warnings existed, so it cannot be fitted to them afterwards.";
+
+export const RULE_CHANGES = [
+  { from: "2026-12-06", change: "No measured sign warns once a token has collapsed (on some day at or below 10% of its highest daily price so far). Warnings issued before this date are scored as they were issued." },
+];
 
 export function buildScorecard(input: {
   date: string;
@@ -255,6 +260,7 @@ export function buildScorecard(input: {
     comparison: { warnings: wStats, ordinaryDays, minSample: MIN_SAMPLE, tooSmall, sentence },
     models: input.models,
     modelRule: MODEL_RULE,
+    ruleChanges: RULE_CHANGES,
     receipts,
     attribution: "Data provided by CoinGecko (https://www.coingecko.com/en/api)",
   };

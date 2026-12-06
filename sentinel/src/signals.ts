@@ -71,7 +71,27 @@ export const MEASURES: Record<string, { label: string; compute: (i: SignalInputs
 /** Ledger's collapse definition: at or below 10% of the peak. */
 export const COLLAPSE_LINE = -0.9;
 
+/**
+ * Rule change, 2026-12-06: once a token has collapsed (on some day at or below 10% of its
+ * highest daily price so far), no measured sign fires again. The study measured only the run-up
+ * to a collapse, and replays showed most warnings came after it (a token 90% down keeps
+ * "falling against SOL"), which is noise. The brief still says it has collapsed.
+ */
+export const COLLAPSED_SILENCES_SIGNALS_FROM = "2026-12-06";
+
+/** The first day on or before `today` at or below 10% of the highest daily price so far, or null. */
+export function collapsedBy(price: DailySeries, today: string): string | null {
+  let pk = 0;
+  for (const [d, v] of [...price].sort((a, b) => a[0].localeCompare(b[0]))) {
+    if (d > today) break;
+    if (v > pk) pk = v;
+    if (pk > 0 && v / pk - 1 <= COLLAPSE_LINE) return d;
+  }
+  return null;
+}
+
 export function evaluateSignals(inputs: SignalInputs, thresholds: Thresholds | null): SignalResult[] {
+  const collapsed = collapsedBy(inputs.price, inputs.today) !== null;
   return Object.entries(MEASURES).map(([key, m]) => {
     const { value, window } = m.compute(inputs);
     const t = thresholds?.rules[key] ?? null;
@@ -79,6 +99,7 @@ export function evaluateSignals(inputs: SignalInputs, thresholds: Thresholds | n
     let note = t ? undefined : "No measured threshold yet; shown for information only";
     // The study measured signs before a collapse. Past the collapse line a warning would be late.
     if (key === "from_peak_so_far" && value !== null && value <= COLLAPSE_LINE) { fired = false; note = "Already past the collapse line (90% below peak)"; }
+    else if (collapsed && fired) { fired = false; note = "Not warned: the token has already collapsed (it fell 90% below its highest daily price)"; }
     return { key, label: m.label, value, fired, threshold: t, note, window };
   });
 }

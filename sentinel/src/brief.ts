@@ -8,7 +8,7 @@ import { HttpError } from "../../engine/src/http.js";
 import { resolvePath, type Fact, type Receipt, type Sourced } from "../../engine/src/receipts.js";
 import { fromMarketChart, fromOhlcv, fromHoldersChart, type DailySeries } from "../../engine/src/series.js";
 import { addDays, dayOf } from "../../engine/src/dates.js";
-import { evaluateSignals, type SignalResult, type Thresholds } from "./signals.js";
+import { collapsedBy, evaluateSignals, type SignalResult, type Thresholds } from "./signals.js";
 import { avoidEventKey, avoidEventReason, pct, signalReason } from "./wording.js";
 import type { Changes, Snapshot } from "./compare.js";
 import type { RepeatWinnersClient, RepeatWinnersOut } from "./repeatWinners.js";
@@ -132,6 +132,9 @@ export async function buildBrief(cg: CoinGecko, avoid: AvoidClient, mint: string
   }
 
   const past = signals.find((s) => s.key === "from_peak_so_far" && s.note?.startsWith("Already"));
+  const collapseDay = series ? collapsedBy(series.price, today) : null;
+  const fromPeak = signals.find((s) => s.key === "from_peak_so_far");
+  if (!past && collapseDay && fromPeak?.value != null) risks.push({ key: "collapsed", text: `Collapsed on ${collapseDay} (fell 90% below its highest daily price); now ${pct(fromPeak.value)} from that high. Measured warning signs no longer apply.`, receipt: fromPeak.receipts[0]! });
   if (past) risks.push({ key: "collapsed", text: `Already collapsed: ${pct(past.value!)} from its highest daily price${past.window ? ` (reached on ${past.window.from})` : ""}.`, receipt: past.receipts[0]! });
   const reasonItems: ReasonItem[] = [];
   for (const s of signals.filter((s) => s.fired)) reasonItems.push({ rule: s.key, text: signalReason(s), value: s.value, threshold: s.threshold ? { threshold: s.threshold.threshold, direction: s.threshold.direction } : null });

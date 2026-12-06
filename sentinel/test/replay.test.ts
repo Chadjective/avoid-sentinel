@@ -64,4 +64,11 @@ describe("replay", () => {
     const r = replay(series(p), series(flat(p.length)), T);
     expect(r.warnings.flatMap((w) => w.rules)).not.toContain("holders_14d");
   });
+
+  it("sends no warning once the token is already 90% below its peak", () => {
+    const p = [...flat(40), ...Array.from({ length: 20 }, (_, i) => 100 * 0.85 ** (i + 1)), ...Array.from({ length: 60 }, (_, i) => 3 * 0.98 ** i)];
+    const r = replay(series(p), series(flat(p.length)), T);
+    expect(r.collapse).not.toBeNull();
+    expect(r.summary.afterCollapse).toBe(0);
+  });
 });

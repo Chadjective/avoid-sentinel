@@ -336,6 +336,7 @@ async function renderScorecard() {
     ? `<div class="av-rows compact">${sc.models.map((m) => `<div class="av-row"><b>${esc(m.name)}</b><span class="grow faint small">${m.registeredAt ? `registered ${esc(when(m.registeredAt))} · <a href="${esc(m.explorerUrl)}" rel="noopener">transaction</a>` : "not recorded on Solana yet, so not registered"} · <a href="/api/models/${esc(m.sha256)}">model file</a> · sha256 <code>${esc(m.sha256.slice(0, 16))}…</code></span></div>`).join("")}</div>`
     : `<p class="faint">No model registered yet. Today's warnings come from the fixed thresholds of Long Tail Ledger's study.</p>`;
   h += `<p class="faint">${esc(sc.modelRule)}</p>`;
+  if (sc.ruleChanges?.length) h += `<p class="av-label">Rule changes</p><ul class="faint">${sc.ruleChanges.map((c) => `<li>From ${esc(c.from)}: ${esc(c.change)}</li>`).join("")}</ul>`;
 
   h += `<p class="av-label">This scorecard on Solana</p>`;
   const rec = r.record;
@@ -392,7 +393,7 @@ async function showReplay(mint) {
   else head = `${esc(name)} has not collapsed (fallen 90% from its peak) in this history.`;
   let h = `<div class="av-callout ${r.collapse && !r.runUp ? "warning" : "info"}"><p class="av-label">${esc(r.token.name ?? name)}</p><p class="sc-sentence">${head}</p></div>`;
   h += `<div class="av-stats sc-stats">
-    <div class="av-stat"><div class="num">${s.warnings}</div><div class="cap">warnings it would have sent${r.collapse ? ` (${s.beforeCollapse} before the collapse, ${s.afterCollapse} after)` : ""}</div></div>
+    <div class="av-stat"><div class="num">${s.warnings}</div><div class="cap">warnings it would have sent${r.collapse ? ", all before the collapse" : ""}</div></div>
     <div class="av-stat"><div class="num">${rate(s.fell50, s.resolved)}</div><div class="cap">of those halved within ${r.followDays} days (${s.fell50} of ${s.resolved})</div></div>
     <div class="av-stat"><div class="num">${rate(s.ordinaryFell50, s.ordinaryDays)}</div><div class="cap">of ordinary days halved within ${r.followDays} days (${s.ordinaryFell50.toLocaleString("en-US")} of ${s.ordinaryDays.toLocaleString("en-US")})</div></div>
   </div>`;
@@ -405,7 +406,7 @@ async function showReplay(mint) {
     for (const w of r.warnings) h += `<tr><td>${esc(w.day)}${w.beforeCollapse ? "" : ` <span class="faint small">after collapse</span>`}</td><td>${w.rules.map((k) => esc(RULE_NAMES[k] ?? k)).join(", ")}</td><td class="num">${pct(w.lowWithin21)}</td><td>${w.fell50 === null ? "too recent" : w.fell50 ? "yes" : "no"}</td></tr>`;
     h += `</tbody></table></div></details>`;
   }
-  h += `<p class="faint small">Rules replayed: ${r.rulesUsed.map((u) => `${esc(u.label)} (fires below ${pct(u.threshold)})`).join("; ")}. Left out: ${r.rulesSkipped.map((u) => esc(u.why)).join(" ")} AVOID.NET events are left out too: the replay cannot know what was on AVOID.NET on a past day. One check a day at 00:00 UTC; the live agent checks every few hours, so it can warn a little earlier. "Collapse" is Long Tail Ledger's definition: the first day at or below 10% of the highest daily price so far. Thresholds as of ${esc(r.thresholdsAsOf)}.</p>`;
+  h += `<p class="faint small">Rules replayed: ${r.rulesUsed.map((u) => `${esc(u.label)} (fires below ${pct(u.threshold)})`).join("; ")}. Left out: ${r.rulesSkipped.map((u) => esc(u.why)).join(" ")} AVOID.NET events are left out too: the replay cannot know what was on AVOID.NET on a past day. After a collapse the measured signs stop warning, as in the live agent. One check a day at 00:00 UTC; the live agent checks every few hours, so it can warn a little earlier. "Collapse" is Long Tail Ledger's definition: the first day at or below 10% of the highest daily price so far. Thresholds as of ${esc(r.thresholdsAsOf)}.</p>`;
   h += `<details class="receipts"><summary>${r.receipts.length} receipts</summary><ol>${r.receipts.map((x) => `<li>${esc(x.endpoint ?? "")} · fetched ${esc(x.fetchedAt ?? "")}<br>${esc(x.url ?? "")}<br>sha256 ${esc(x.bodySha256 ?? "")}</li>`).join("")}</ol></details>`;
   h += `<p class="faint">A replay of past prices, not a prediction. Not financial advice. Data provided by <a href="https://www.coingecko.com/en/api" rel="noopener">CoinGecko</a>.</p>`;
   out.innerHTML = `<article class="av-card">${h}</article>`;
