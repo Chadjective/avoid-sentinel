@@ -129,6 +129,19 @@ the server's data directory lives: the canonical file is kept in
 each registered model with the time its record was confirmed, and a model is
 scored only on warnings issued after that. No model is registered yet.
 
+**Replay: would Sentinel have warned?** `/#/replay` (and `GET /api/replay?mint=`)
+replays a token's whole daily price history one day at a time, using only what
+was known on each day, the same price rules and the same quiet period as the live
+agent (`applyQuietPeriod`). It marks every warning the agent would have sent and
+checks each: did the price halve within 21 days? Next to it, how often the same
+token halved within 21 days on ordinary days. It also gives the earliest warning
+in the 30 days before the token's collapse (Ledger's definition: at or below 10%
+of its highest daily price so far). The holder rule is left out (CoinGecko's
+holder history reaches back 30 days), as are AVOID.NET events. If the token was in
+Long Tail Ledger's study, which set the thresholds, the page says the replay is not
+an independent test (`data/study-tokens.json`, mints and collapse days only). 10
+replays per hour per visitor; results are cached for six hours.
+
 **MCP tools (local, `npm run mcp`):** `brief_token`, `watch_tokens`, `unwatch_token`,
 `check_watchlist`, `list_warnings` (optionally with price after),
 `verify_warning`, `explain_rule` (also explains `repeat_winners_selling` and

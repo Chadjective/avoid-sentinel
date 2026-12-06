@@ -106,33 +106,12 @@ export async function buildBrief(cg: CoinGecko, avoid: AvoidClient, mint: string
     if (attr.is_honeypot === "yes" || attr.is_honeypot === true) risks.push({ key: "honeypot", text: "Flagged as a honeypot: buyers may be unable to sell.", receipt: info.receipt });
   }
 
-  // Price and volume history: CoinGecko's listed-coin history when the token is listed
-  // (the same data Ledger's study used), otherwise on-chain daily candles.
-  let series: { price: DailySeries; volume: DailySeries | null } | null = null;
-  let priceSource: Brief["priceSource"] = null;
-  const historyReceipts: Receipt[] = [];
-  let solSeries: DailySeries = new Map();
-  if (coingeckoId) {
-    const mc = keep(await soft(cg.coinMarketChart(coingeckoId, "max")));
-    const sol = keep(await soft(cg.coinMarketChart("solana", "max")));
-    if (mc && sol) {
-      series = { price: fromMarketChart((mc.data as any).prices), volume: fromMarketChart((mc.data as any).total_volumes) };
-      solSeries = fromMarketChart((sol.data as any).prices);
-      priceSource = "coingecko_market_chart"; historyReceipts.push(mc.receipt, sol.receipt);
-    }
-  }
-  if (!series) {
-    const oh = keep(await soft(cg.tokenOhlcv(mint, "day", { limit: 1000 })));
-    // SOL's own history from CoinGecko's listed-coin data: the on-chain wrapped-SOL candles
-    // follow whichever pool CoinGecko picks for it, which can be thin and stale.
-    const sol = keep(await soft(cg.coinMarketChart("solana", "max")));
-    if (oh && sol) {
-      const list = (oh.data as any).data?.attributes?.ohlcv_list ?? [];
-      series = { price: fromOhlcv(list), volume: new Map(list.map((r: number[]) => [dayOf(r[0]! * 1000), r[5]!])) };
-      solSeries = fromMarketChart((sol.data as any).prices);
-      priceSource = "onchain_ohlcv"; historyReceipts.push(oh.receipt, sol.receipt);
-    }
-  }
+  const hist = await fetchHistory(cg, mint, coingeckoId);
+  for (const r of hist?.receipts ?? []) receipts.set(r.id, r);
+  const series = hist ? { price: hist.price, volume: hist.volume } : null;
+  const priceSource: Brief["priceSource"] = hist?.source ?? null;
+  const historyReceipts: Receipt[] = hist?.receipts ?? [];
+  const solSeries: DailySeries = hist?.sol ?? new Map();
   const hc = keep(await soft(cg.holdersChart(mint, "30")));
   const holders = hc ? fromHoldersChart((hc.data as any).data?.attributes?.token_holders_list) : null;
 
@@ -183,4 +162,25 @@ export function snapshotOf(b: Brief): Snapshot {
 export function fmtSignal(key: string, v: number | null): string {
   if (v === null || !Number.isFinite(v)) return "n/a";
   return `${v >= 0 ? "+" : ""}${(v * 100).toFixed(1)}%`;
+}
+
+export interface History { price: DailySeries; volume: DailySeries | null; sol: DailySeries; source: "coingecko_market_chart" | "onchain_ohlcv"; receipts: Receipt[] }
+
+/**
+ * Daily price and volume history: CoinGecko's listed-coin history when the token is listed
+ * (the same data Ledger's study used), otherwise on-chain daily candles. SOL always comes from
+ * the listed-coin history: the on-chain wrapped-SOL candles follow whichever pool CoinGecko
+ * picks for it, which can be thin and stale.
+ */
+export async function fetchHistory(cg: CoinGecko, mint: string, coingeckoId: string | null): Promise<History | null> {
+  if (coingeckoId) {
+    const mc = await soft(cg.coinMarketChart(coingeckoId, "max"));
+    const sol = await soft(cg.coinMarketChart("solana", "max"));
+    if (mc && sol) return { price: fromMarketChart((mc.data as any).prices), volume: fromMarketChart((mc.data as any).total_volumes), sol: fromMarketChart((sol.data as any).prices), source: "coingecko_market_chart", receipts: [mc.receipt, sol.receipt] };
+  }
+  const oh = await soft(cg.tokenOhlcv(mint, "day", { limit: 1000 }));
+  const sol = await soft(cg.coinMarketChart("solana", "max"));
+  if (!oh || !sol) return null;
+  const list = (oh.data as any).data?.attributes?.ohlcv_list ?? [];
+  return { price: fromOhlcv(list), volume: new Map(list.map((r: number[]) => [dayOf(r[0]! * 1000), r[5]!])), sol: fromMarketChart((sol.data as any).prices), source: "onchain_ohlcv", receipts: [oh.receipt, sol.receipt] };
 }

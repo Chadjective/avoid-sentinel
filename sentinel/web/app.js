@@ -354,16 +354,75 @@ async function renderScorecard() {
   out.innerHTML = `<article class="av-card">${h}</article>`;
 }
 
+// ---------- replay ----------
+const RULE_NAMES = { price_vs_sol_14d: "fell against SOL", from_peak_so_far: "far below its peak" };
+function replayChart(r) {
+  const pts = r.points.filter((p) => p[1] > 0);
+  if (pts.length < 2) return "";
+  const W = 720, H = 220, L = 8, R = 8, T = 10, B = 22;
+  const t0 = Date.parse(pts[0][0]), t1 = Date.parse(pts[pts.length - 1][0]);
+  const lo = Math.log(Math.min(...pts.map((p) => p[1]))), hi = Math.log(Math.max(...pts.map((p) => p[1])));
+  const x = (d) => L + ((Date.parse(d) - t0) / Math.max(1, t1 - t0)) * (W - L - R);
+  const y = (v) => T + (1 - (Math.log(v) - lo) / Math.max(1e-9, hi - lo)) * (H - T - B);
+  const line = pts.map((p, i) => `${i ? "L" : "M"}${x(p[0]).toFixed(1)},${y(p[1]).toFixed(1)}`).join("");
+  let g = `<path d="${line}" fill="none" stroke="var(--c-text-secondary)" stroke-width="1.5"/>`;
+  if (r.collapse) g += `<line x1="${x(r.collapse.day)}" x2="${x(r.collapse.day)}" y1="${T}" y2="${H - B}" stroke="var(--c-critical)" stroke-dasharray="4 3"/><text x="${Math.min(x(r.collapse.day) + 4, W - 90)}" y="${T + 10}" font-size="11" fill="var(--c-critical)">collapse ${esc(r.collapse.day)}</text>`;
+  for (const w of r.warnings) {
+    const c = w.fell50 === true ? "var(--c-critical)" : w.fell50 === false ? "var(--c-text-faint)" : "var(--c-caution)";
+    g += `<circle cx="${x(w.day).toFixed(1)}" cy="${y(w.price).toFixed(1)}" r="3.5" fill="${c}"><title>${esc(w.day)}: warning (${w.rules.map((k) => RULE_NAMES[k] ?? k).join(", ")}). ${w.fell50 === null ? "21 days not over yet" : w.fell50 ? "halved within 21 days" : "did not halve within 21 days"}</title></circle>`;
+  }
+  g += `<text x="${L}" y="${H - 6}" font-size="11" fill="var(--c-text-muted)">${esc(pts[0][0])}</text><text x="${W - R}" y="${H - 6}" font-size="11" text-anchor="end" fill="var(--c-text-muted)">${esc(pts[pts.length - 1][0])}</text>`;
+  return `<figure class="replay-chart"><svg viewBox="0 0 ${W} ${H}" width="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Daily price, log scale, with each replayed warning marked">${g}</svg>
+    <figcaption class="faint small">Daily price in dollars, log scale. Dots are warnings: <span style="color:var(--c-critical)">●</span> halved within 21 days · <span style="color:var(--c-text-faint)">●</span> did not · <span style="color:var(--c-caution)">●</span> too recent to tell. Hover a dot for details.</figcaption></figure>`;
+}
+
+async function showReplay(mint) {
+  const out = $("#replay-out");
+  $("#replay-mint").value = mint;
+  if (!MINT.test(mint)) { out.innerHTML = `<p class="error">That is not a Solana token address.</p>`; return; }
+  out.innerHTML = `<p class="skeleton">Replaying every day of its history…</p>`;
+  let r;
+  try { r = await api(`/api/replay?mint=${encodeURIComponent(mint)}`); }
+  catch (err) { out.innerHTML = `<p class="error">${esc(err.message)}</p>`; return; }
+  const s = r.summary, name = r.token.symbol ?? short(mint);
+  const rate = (a, b) => (b ? `${Math.round((a / b) * 100)}%` : "—");
+  let head;
+  if (r.collapse && r.runUp) head = `Sentinel would have warned on <b>${esc(r.runUp.day)}</b>, <b>${r.runUp.leadDays} day${r.runUp.leadDays === 1 ? "" : "s"}</b> before ${esc(name)} collapsed on ${esc(r.collapse.day)}.`;
+  else if (r.collapse) head = `${esc(name)} collapsed on ${esc(r.collapse.day)}, and Sentinel would <b>not</b> have warned in the ${r.runUpDays} days before.`;
+  else head = `${esc(name)} has not collapsed (fallen 90% from its peak) in this history.`;
+  let h = `<div class="av-callout ${r.collapse && !r.runUp ? "warning" : "info"}"><p class="av-label">${esc(r.token.name ?? name)}</p><p class="sc-sentence">${head}</p></div>`;
+  h += `<div class="av-stats sc-stats">
+    <div class="av-stat"><div class="num">${s.warnings}</div><div class="cap">warnings it would have sent${r.collapse ? ` (${s.beforeCollapse} before the collapse, ${s.afterCollapse} after)` : ""}</div></div>
+    <div class="av-stat"><div class="num">${rate(s.fell50, s.resolved)}</div><div class="cap">of those halved within ${r.followDays} days (${s.fell50} of ${s.resolved})</div></div>
+    <div class="av-stat"><div class="num">${rate(s.ordinaryFell50, s.ordinaryDays)}</div><div class="cap">of ordinary days halved within ${r.followDays} days (${s.ordinaryFell50.toLocaleString("en-US")} of ${s.ordinaryDays.toLocaleString("en-US")})</div></div>
+  </div>`;
+  h += replayChart(r);
+  const better = s.resolved && s.ordinaryDays ? s.fell50 / s.resolved - s.ordinaryFell50 / s.ordinaryDays : null;
+  if (better !== null) h += `<p>${better > 0.02 ? `For this token, a warning was followed by a halving more often than an ordinary day was.` : better < -0.02 ? `For this token, a warning was followed by a halving <b>less</b> often than an ordinary day was: the warnings did not help here.` : `For this token, warnings and ordinary days were followed by a halving about equally often: the warnings did not add much here.`} One token proves little either way; the <a href="#/scorecard">scorecard</a> tracks live warnings across every watched token.</p>`;
+  if (r.inStudy) h += `<div class="av-callout warning"><p class="av-label">Not an independent test</p><p>This token was in Long Tail Ledger's study, which set the thresholds these rules use${r.inStudy.collapseDay ? ` (the study recorded its collapse on ${esc(r.inStudy.collapseDay)})` : ""}. A replay on it shows how the rules behave, not how well they predict tokens they have never seen. The <a href="#/scorecard">scorecard</a> is the test on new data.</p></div>`;
+  if (r.warnings.length) {
+    h += `<details class="receipts"><summary>Every replayed warning (${r.warnings.length})</summary><div class="av-table-wrap"><table class="av-table"><thead><tr><th>Day</th><th>Why</th><th class="num">Lowest in 21 days</th><th>Halved?</th></tr></thead><tbody>`;
+    for (const w of r.warnings) h += `<tr><td>${esc(w.day)}${w.beforeCollapse ? "" : ` <span class="faint small">after collapse</span>`}</td><td>${w.rules.map((k) => esc(RULE_NAMES[k] ?? k)).join(", ")}</td><td class="num">${pct(w.lowWithin21)}</td><td>${w.fell50 === null ? "too recent" : w.fell50 ? "yes" : "no"}</td></tr>`;
+    h += `</tbody></table></div></details>`;
+  }
+  h += `<p class="faint small">Rules replayed: ${r.rulesUsed.map((u) => `${esc(u.label)} (fires below ${pct(u.threshold)})`).join("; ")}. Left out: ${r.rulesSkipped.map((u) => esc(u.why)).join(" ")} AVOID.NET events are left out too: the replay cannot know what was on AVOID.NET on a past day. One check a day at 00:00 UTC; the live agent checks every few hours, so it can warn a little earlier. "Collapse" is Long Tail Ledger's definition: the first day at or below 10% of the highest daily price so far. Thresholds as of ${esc(r.thresholdsAsOf)}.</p>`;
+  h += `<details class="receipts"><summary>${r.receipts.length} receipts</summary><ol>${r.receipts.map((x) => `<li>${esc(x.endpoint ?? "")} · fetched ${esc(x.fetchedAt ?? "")}<br>${esc(x.url ?? "")}<br>sha256 ${esc(x.bodySha256 ?? "")}</li>`).join("")}</ol></details>`;
+  h += `<p class="faint">A replay of past prices, not a prediction. Not financial advice. Data provided by <a href="https://www.coingecko.com/en/api" rel="noopener">CoinGecko</a>.</p>`;
+  out.innerHTML = `<article class="av-card">${h}</article>`;
+}
+$("#replay-form")?.addEventListener("submit", (e) => { e.preventDefault(); location.hash = `#/replay?mint=${encodeURIComponent($("#replay-mint").value.trim())}`; });
+
 // ---------- router ----------
 function route() {
   const [path, query] = location.hash.replace(/^#/, "").split("?");
-  const view = { "/watch": "watch", "/warnings": "warnings", "/scorecard": "scorecard", "/about": "about" }[path] ?? "brief";
+  const view = { "/watch": "watch", "/warnings": "warnings", "/scorecard": "scorecard", "/replay": "replay", "/about": "about" }[path] ?? "brief";
   document.querySelectorAll("[data-view]").forEach((s) => (s.hidden = s.dataset.view !== view));
   document.querySelectorAll(".av-nav a").forEach((a) => a.classList.toggle("active", a.dataset.route === view));
   if (view === "brief") { const m = new URLSearchParams(query ?? "").get("mint"); if (m) showBrief(m); }
   if (view === "watch") { takeHandOff(query); renderWatch(); }
   if (view === "warnings") renderWarnings();
   if (view === "scorecard") renderScorecard();
+  if (view === "replay") { const m = new URLSearchParams(query ?? "").get("mint"); if (m) showReplay(m); }
   window.scrollTo(0, 0);
 }
 window.addEventListener("hashchange", route);

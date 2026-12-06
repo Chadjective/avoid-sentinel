@@ -33,6 +33,8 @@ import { solanaChain } from "./memoOnce.js";
 import { TelegramBot } from "./telegramBot.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import { fetchHistory } from "./brief.js";
+import { loadStudyTokens, replay, REPLAY_RULES, SKIPPED_RULES, RUN_UP_DAYS, FOLLOW_DAYS } from "./replay.js";
 import { registerTools } from "./mcpTools.js";
 import { describeAdd, PublicWatch, type Validate } from "./publicWatch.js";
 
@@ -65,6 +67,8 @@ const memoChain = s.walletSecret ? solanaChain({ rpcUrl: s.rpcUrl, cluster: s.cl
 /** Public read-only records that the Verify page on another site reads from the browser. */
 const OPEN = { "access-control-allow-origin": "*" };
 const publicWatch = new PublicWatch(wl, s.dataDir);
+const study = loadStudyTokens(join(process.cwd(), "data/study-tokens.json"));
+const replayCache = new Map<string, { at: number; body: unknown }>();
 /** A visitor's token is accepted only if CoinGecko has on-chain data for it on Solana. */
 const validateToken: Validate = async (mint) => {
   try {
@@ -183,6 +187,30 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     if (!b.token.name && !b.facts.length) return send(res, 404, { error: "CoinGecko has no on-chain data for that address." });
     attachChanges(snapshots, b);
     return send(res, 200, b, { "cache-control": "private, max-age=60" });
+  }
+
+  if (p === "/api/replay") {
+    const mint = url.searchParams.get("mint") ?? "";
+    if (!MINT.test(mint)) return send(res, 400, { error: "Give a Solana token address." });
+    if (!thresholds) return send(res, 503, { error: "No thresholds loaded, so there is nothing to replay." });
+    const hit = replayCache.get(mint);
+    if (hit && Date.now() - hit.at < 6 * 3600_000) return send(res, 200, hit.body, { "cache-control": "public, max-age=3600" });
+    if (!allowed(clientIp(req), 10)) return send(res, 429, { error: "Too many replays this hour. Try again later." });
+    const info: any = (await cg.tokenInfo(mint).catch(() => null))?.data?.data?.attributes ?? null;
+    if (!info) return send(res, 404, { error: "CoinGecko has no on-chain data for that address." });
+    const h = await fetchHistory(cg, mint, info.coingecko_coin_id ?? null);
+    if (!h || h.price.size < 15) return send(res, 404, { error: "Not enough daily price history to replay (at least 15 days needed)." });
+    const r = replay(h.price, h.sol, thresholds);
+    const inStudy = study && mint in study.tokens ? { collapseDay: study.tokens[mint] ?? null, asOf: study.asOf } : null;
+    const body = {
+      token: { mint, name: info.name ?? null, symbol: info.symbol ?? null }, priceSource: h.source, thresholdsAsOf: thresholds.asOf,
+      rulesUsed: REPLAY_RULES.map((k) => ({ key: k, label: thresholds.rules[k]?.label ?? k, threshold: thresholds.rules[k]?.threshold ?? null })),
+      rulesSkipped: SKIPPED_RULES, runUpDays: RUN_UP_DAYS, followDays: FOLLOW_DAYS, inStudy, generatedAt: new Date().toISOString(),
+      receipts: h.receipts, ...r,
+    };
+    replayCache.set(mint, { at: Date.now(), body });
+    if (replayCache.size > 200) replayCache.delete(replayCache.keys().next().value!);
+    return send(res, 200, body, { "cache-control": "public, max-age=3600" });
   }
 
   if (p === "/api/holdings") {

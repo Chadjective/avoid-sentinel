@@ -21,6 +21,7 @@
     <a href="#/watch" data-route="watch">My watchlist</a>
     <a href="#/warnings" data-route="warnings">Warnings</a>
     <a href="#/scorecard" data-route="scorecard">Scorecard</a>
+    <a href="#/replay" data-route="replay">Replay</a>
     <a href="#/about" data-route="about">How it works</a>
   </nav>
   <button class="av-theme-toggle" data-theme-toggle aria-label="Switch light or dark" title="Light / dark">
@@ -70,6 +71,18 @@
     <h1>An agent that grades itself</h1>
     <p class="lede left">Every warning Sentinel has issued, with what the price did 7 and 21 days later, wrong calls included. Next to it, how often the same tokens fell by half on ordinary days. Rebuilt once a day; each day's scorecard is fingerprinted on Solana so it cannot be quietly rewritten.</p>
     <div id="scorecard-out"><p class="skeleton">Loading…</p></div>
+  </section>
+
+  <section data-view="replay" hidden>
+    <p class="av-label">Replay</p>
+    <h1>Would Sentinel have warned?</h1>
+    <p class="lede left">Pick a token. Sentinel replays its whole price history one day at a time, using only what was known on each day and the same rules and quiet period as the live agent. It marks every warning it would have sent, then checks each one: did the price halve within 21 days? Next to that, how often the same token halved on ordinary days.</p>
+    <form id="replay-form" class="av-search">
+      <input id="replay-mint" name="mint" placeholder="Paste a Solana token address" autocomplete="off" spellcheck="false" required aria-label="Solana token address">
+      <button type="submit" class="av-btn primary">Replay</button>
+    </form>
+    <p class="examples faint">Try: <a href="#/replay?mint=4GFe6MBDorSy5bLbiUMrgETr6pZcjyfxMDm5ehSgpump">HAWK</a> · <a href="#/replay?mint=FUAfBo2jgks6gB4Z4LfZkqSZgzNucisEHqnNebaRxM1P">MELANIA</a> · <a href="#/replay?mint=EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm">WIF</a> · <a href="#/replay?mint=7GCihgDB8fe6KNjn2MYtkzZcRjQy3t9GHdC8uHYmW2hr">POPCAT</a></p>
+    <div id="replay-out"></div>
   </section>
 
   <section data-view="about" hidden>
