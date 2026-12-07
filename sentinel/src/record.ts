@@ -21,6 +21,8 @@ export interface Warning {
   reasons: string[];
   signals: { key: string; value: number | null; threshold: number | null; direction: string | null }[];
   receipts: { id: string; url: string; fetchedAt: string; bodySha256: string }[];
+  /** The warning model's reading at the time (display only; it did not trigger the warning). Absent before 7 Dec 2026 or when not scored. */
+  model?: { name: string; sha256: string; day: string; inputs: Record<string, number | null>; percent: number };
 }
 
 /** The warning for a brief: only the rules named in `rules` (the fresh ones after the quiet period), or all of them. */
@@ -35,6 +37,7 @@ export function warningFromBrief(b: Brief, rules?: string[]): Warning {
     reasons: items.map((r) => r.text),
     signals: b.signals.filter((s) => s.fired && (!pick || pick.has(s.key))).map((s) => ({ key: s.key, value: s.value, threshold: s.threshold?.threshold ?? null, direction: s.threshold?.direction ?? null })),
     receipts: b.receipts.map((r) => ({ id: r.id, url: r.url, fetchedAt: r.fetchedAt, bodySha256: r.bodySha256 })),
+    ...(b.model && b.model.percent !== null ? { model: { name: b.model.name, sha256: b.model.sha256, day: b.model.day, inputs: { ...b.model.inputs }, percent: b.model.percent } } : {}),
   };
 }
 

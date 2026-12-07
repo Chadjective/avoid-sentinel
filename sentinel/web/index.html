@@ -101,6 +101,9 @@
       </ul>
       <h2>When Sentinel warns</h2>
       <p>A warning names what changed, by how much and since when, next to the study's threshold. The same sign does not warn again for the same token within 24 hours unless it gets worse, and a sign that stays on is not repeated. Once a token has collapsed (fallen to 10% of its highest daily price or less), the measured signs stop warning for it: the study measured only the run-up to a collapse. Its brief still says it has collapsed, and AVOID.NET events still warn. (Rule in force from 6 Dec 2026; the scorecard lists it.)</p>
+      <h2>Model risk estimate</h2>
+      <p>A second opinion from a warning model built by <b>Daniel</b>, a data scientist on the Sentinel team: 150 small decision trees that read three things from the token's price history (price against SOL over 14 days, how far below its peak it is, and its age) and give the chance it collapses to 10% of its peak 7 to 21 days later. In Daniel's strictest test, on tokens and a later period the model never saw, it caught 73% of collapses against 63% for the best single sign, at about the same rate of false alarms (about 28%). Its percentages matched what actually happened.</p>
+      <p>It is <b>display only</b>: it never triggers a warning, and the warning rules are unchanged. Its exact file was registered on Solana as <code>avoid-sentinel-model:v1:&lt;name&gt;:&lt;sha256&gt;</code> before it was first shown, so anyone can check it was not tuned afterwards. It is not scored for tokens with no price history, tokens under 14 days old, or tokens that have already collapsed.</p>
       <h2>Receipts</h2>
       <p>Every figure is numbered. The number links to the exact request, the time it was made and the SHA-256 fingerprint of the response.</p>
       <h2>Warnings on Solana</h2>
@@ -110,7 +113,7 @@
       <h2>Telegram</h2>
       <p>Send the Sentinel bot <code>/brief &lt;token address&gt;</code> in a direct message for a short brief with links to the full brief and its receipts. Up to 5 briefs per hour.</p>
       <h2>Limits</h2>
-      <p>These are measured signs, not predictions, and not financial advice. The best single sign caught 63% of past collapses and also fired on 16% of tokens that never collapsed.</p>
+      <p>These are measured signs, not predictions, and not financial advice. The best single sign caught 63% of past collapses and fired on 16% of tokens that never collapsed. That 16% counts only tokens that survived; in Daniel's held-out test, which also includes quiet weeks of tokens that collapsed later, it fired on about 29% of the weeks that were not followed by a collapse.</p>
       <p>Also available as an MCP server for AI assistants. Source: <a href="https://github.com/chadjective/avoid-sentinel">github.com/chadjective/avoid-sentinel</a>.</p>
     </div>
   </section>

@@ -89,7 +89,15 @@ function renderBrief(b, { compact = false } = {}) {
       h += `<td class="num">${t ? (t.direction === "below" ? "≤ " : "≥ ") + pct(t.threshold, d) : "—"}</td>`;
       h += `<td class="num">${t ? Math.round(t.hitRate * 100) + "%" : "—"}</td><td class="num">${t ? Math.round(t.falseAlarmRate * 100) + "%" : "—"}</td></tr>`;
     }
-    h += `</tbody></table></div><p class="faint">● = fired now. Rates come from Long Tail Ledger's study of past Solana meme tokens.</p>`;
+    h += `</tbody></table></div><p class="faint">● = fired now. Rates come from Long Tail Ledger's study of past Solana meme tokens. "Fired on survivors" counts only tokens that never collapsed; on held-out data that also includes tokens that collapse later, the peak sign fired on about 29% of non-collapse windows (Daniel's test, 7 Dec 2026).</p>`;
+  }
+  if (b.model) {
+    const m = b.model;
+    h += `<p class="av-label">Model risk estimate</p><div class="av-callout ${m.status === "warn" ? "warning" : "info"}">`;
+    h += m.percent !== null ? `<p class="sc-sentence"><b>${m.percent}%</b> chance of collapse 7 to 21 days from now${m.status === "warn" ? ` <span class="av-tag caution">above the model's ${m.cutoffPercent}% line</span>` : ""}</p>` : `<p><b>${esc(m.status[0].toUpperCase() + m.status.slice(1))}.</b></p>`;
+    h += `<p class="faint">${esc(m.note)}</p>`;
+    if (m.percent !== null) h += `<p class="faint small">Inputs on the ${esc(m.day)} close: price against SOL over 14 days ${pct(m.inputs.price_vs_sol_14d)}, below peak ${pct(m.inputs.from_peak_so_far)}, age ${m.inputs.age_days} days (from the price history above).</p>`;
+    h += `<p class="faint small">Warning model by Daniel: 150 small decision trees over three inputs, tested on tokens and on a later period it never saw. Registered on Solana before use${m.explorerUrl ? ` (<a href="${esc(m.explorerUrl)}" rel="noopener">transaction</a>, <a href="/api/models/${esc(m.sha256)}">model file</a>)` : ""}. <a href="#/about">How it works</a>.</p></div>`;
   }
 
   h += `<p class="av-label">Largest sellers and buyers</p>`;

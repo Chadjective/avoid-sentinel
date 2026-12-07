@@ -38,6 +38,23 @@ the measured warning signs from Long Tail Ledger's study of 3,826 Solana meme
 tokens (`data/thresholds.json`), each shown with how often it caught past
 collapses and how often it fired on healthy tokens.
 
+**Model risk estimate (display only).** Each brief for a listed token also
+shows the chance of a collapse (to 10% of peak) 7 to 21 days later from a
+warning model built by Daniel, a data scientist on the team
+(`data/sentinel-warning-model.json`, scored by `sentinel/src/warningModel.ts`):
+150 gradient-boosted trees of depth 3 over three inputs taken from the price
+history (price against SOL over 14 days, distance below the peak so far, age in
+days). In Daniel's strictest test, on held-out tokens and a later period, it
+caught 73.2% of collapses against 63.1% for the best single rule, at about
+27.7% false alarms, and its probabilities were calibrated. It never triggers a
+warning. The model file's SHA-256 is registered on Solana as
+`avoid-sentinel-model:v1:<name>:<sha256>` at startup, and the estimate is shown
+only once that registration exists. Not scored for unlisted tokens, tokens
+under 14 days old or tokens that have already collapsed. Note on the study's
+false-alarm rates: they count only tokens that never collapsed; on Daniel's
+held-out windows the peak rule fired on about 29% of windows not followed by a
+collapse.
+
 **Warnings on Solana.** Each warning's fingerprint (SHA-256 of the warning) is
 written to Solana with SPL Memo as `avoid-sentinel:v1:<mint>:<fingerprint>`.
 Anyone with the warning can recompute the fingerprint and check the transaction,

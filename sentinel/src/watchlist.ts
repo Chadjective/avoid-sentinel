@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { join } from "node:path";
 import type { CoinGecko } from "../../engine/src/coingecko.js";
 import type { AvoidClient } from "../../engine/src/avoid.js";
-import { buildBrief, type Brief, type ReasonItem } from "./brief.js";
+import { buildBrief, type Brief, type ReasonItem, type WarningModelSource } from "./brief.js";
 import { MEASURES, type Thresholds } from "./signals.js";
 import { attachChanges, SnapshotStore } from "./compare.js";
 import { avoidEventKey } from "./wording.js";
@@ -117,14 +117,14 @@ export function seedRuleState(e: WatchEntry, warnings: IssuedWarning[]): Record<
   return rules;
 }
 
-export async function runCheck(deps: { cg: CoinGecko; avoid: AvoidClient; thresholds: Thresholds | null; watchlist: Watchlist; solana?: { rpcUrl: string; cluster: string; walletSecret: string | null }; record: boolean; avoidSiteUrl?: string; now?: () => number; notify?: (w: IssuedWarning) => Promise<unknown> }) {
+export async function runCheck(deps: { cg: CoinGecko; avoid: AvoidClient; thresholds: Thresholds | null; watchlist: Watchlist; solana?: { rpcUrl: string; cluster: string; walletSecret: string | null }; record: boolean; avoidSiteUrl?: string; now?: () => number; notify?: (w: IssuedWarning) => Promise<unknown>; warningModel?: WarningModelSource }) {
   const entries = deps.watchlist.list();
   const briefs: Brief[] = [];
   const issued: IssuedWarning[] = [];
   const snapshots = new SnapshotStore(deps.watchlist.dir);
   const stored = entries.some((e) => !e.rules) ? deps.watchlist.warnings() : [];
   for (const e of entries) {
-    const b = attachChanges(snapshots, await buildBrief(deps.cg, deps.avoid, e.mint, { thresholds: deps.thresholds, avoidSiteUrl: deps.avoidSiteUrl, now: deps.now }));
+    const b = attachChanges(snapshots, await buildBrief(deps.cg, deps.avoid, e.mint, { thresholds: deps.thresholds, avoidSiteUrl: deps.avoidSiteUrl, now: deps.now, warningModel: deps.warningModel }));
     briefs.push(b);
     const now = Date.parse(b.asOf);
     const { fresh, rules } = applyQuietPeriod(b.reasonItems, e.rules ?? seedRuleState(e, stored), now);

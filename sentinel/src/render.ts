@@ -29,9 +29,17 @@ export function renderBrief(b: Brief): string {
     L.push("", `Warning signs (thresholds from Long Tail Ledger's study; price data: ${b.priceSource === "onchain_ohlcv" ? "on-chain daily candles" : "CoinGecko daily history"}):`);
     for (const s of b.signals) {
       const d = s.threshold && s.value !== null ? decimalsToSeparate(s.value, s.threshold.threshold) : 1;
-      const t = s.threshold ? `study threshold ${s.threshold.direction} ${pct(s.threshold.threshold, d)}; caught ${Math.round(s.threshold.hitRate * 100)}% of past collapses, ${Math.round(s.threshold.falseAlarmRate * 100)}% false alarms` : "no threshold, information only";
+      const t = s.threshold ? `study threshold ${s.threshold.direction} ${pct(s.threshold.threshold, d)}; caught ${Math.round(s.threshold.hitRate * 100)}% of past collapses, fired on ${Math.round(s.threshold.falseAlarmRate * 100)}% of tokens that never collapsed` : "no threshold, information only";
       L.push(`  ${s.fired ? "!" : " "} ${s.label}: ${s.value === null ? "n/a" : pct(s.value, d)}${s.window ? ` (${s.window.from} to ${s.window.to})` : ""} (${s.note ?? t}) ${s.receipts.map((r) => tag(r.id)).join("")}`);
     }
+  }
+  if (b.model) {
+    const m = b.model;
+    L.push("", "Model risk estimate (display only; it does not trigger warnings):");
+    L.push(m.percent !== null ? `  ${m.percent}% chance of collapse 7 to 21 days from now${m.status === "warn" ? ` (above the model's ${m.cutoffPercent}% line)` : ""}` : `  ${m.status}`);
+    L.push(`  ${m.note}`);
+    if (m.percent !== null) L.push(`  Inputs on the ${m.day} close: price vs SOL 14d ${pct(m.inputs.price_vs_sol_14d ?? 0, 1)}, below peak ${pct(m.inputs.from_peak_so_far ?? 0, 1)}, age ${m.inputs.age_days} days.`);
+    L.push(`  Model: ${m.name} v${m.version} by Daniel, sha256 ${m.sha256.slice(0, 16)}..., registered on Solana ${m.registeredAt ?? "(pending)"}${m.explorerUrl ? ` ${m.explorerUrl}` : ""}`);
   }
   if (b.changes) {
     L.push("", `Since Sentinel last looked (${b.changes.since}), for information:`);

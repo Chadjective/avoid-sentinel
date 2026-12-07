@@ -7,6 +7,7 @@
  * "public": anyone on the internet. Briefs and records are open; adding tokens goes
  * through PublicWatch's limits; removing tokens and running a whole check are not offered.
  */
+import type { WarningModelSource } from "./brief.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { buildBrief } from "./brief.js";
@@ -26,6 +27,7 @@ export interface ToolContext {
   cg: CoinGecko; avoid: AvoidClient; thresholds: Thresholds | null; repeatWinners: RepeatWinnersClient;
   wl: Watchlist; snapshots: SnapshotStore; outcomes: Outcomes;
   avoidSiteUrl: string; rpcUrl: string;
+  warningModel?: WarningModelSource;
 }
 export type PublicContext = { mode: "public"; publicWatch: PublicWatch; validate: Validate; ip: string; allow: (kind: "brief" | "prices") => boolean };
 export type Mode = { mode: "local" } | PublicContext;
@@ -42,7 +44,7 @@ export function registerTools(server: McpServer, c: ToolContext, m: Mode) {
   tool("brief_token", "Risk brief for one Solana token: holders, concentration, liquidity, the largest sellers and buyers, change since Sentinel last looked, which repeat-winner wallets (from Repeat Winners) hold or are selling it, measured warning signs from Long Tail Ledger's study of 3,800+ meme tokens, and AVOID.NET's sourced page. Every figure has a receipt.",
     { mint }, async ({ mint }: { mint: string }) => {
       if (pub && !pub.allow("brief")) return text(LIMITED);
-      return text(renderBrief(attachChanges(c.snapshots, await buildBrief(c.cg, c.avoid, mint, { thresholds: c.thresholds, avoidSiteUrl: c.avoidSiteUrl, repeatWinners: c.repeatWinners }))));
+      return text(renderBrief(attachChanges(c.snapshots, await buildBrief(c.cg, c.avoid, mint, { thresholds: c.thresholds, avoidSiteUrl: c.avoidSiteUrl, repeatWinners: c.repeatWinners, warningModel: c.warningModel }))));
     });
 
   if (pub) {
@@ -59,7 +61,7 @@ export function registerTools(server: McpServer, c: ToolContext, m: Mode) {
     tool("watch_tokens", "Add Solana token addresses to the watchlist.", { mints: z.array(mint).min(1).max(50) },
       async ({ mints }: { mints: string[] }) => text(`Watching ${c.wl.add(mints).length} tokens.`));
     tool("check_watchlist", "Check every watched token now and report briefs and any new warnings. Does not write to Solana.", {},
-      async () => { const r = await runCheck({ cg: c.cg, avoid: c.avoid, thresholds: c.thresholds, watchlist: c.wl, record: false, avoidSiteUrl: c.avoidSiteUrl });
+      async () => { const r = await runCheck({ cg: c.cg, avoid: c.avoid, thresholds: c.thresholds, watchlist: c.wl, record: false, avoidSiteUrl: c.avoidSiteUrl, warningModel: c.warningModel });
         return text([...r.briefs.map((b) => `${b.decision}: ${b.token.symbol ?? "?"} ${b.token.mint}${b.reasons.length ? " — " + b.reasons.join("; ") : ""}`), ...r.issued.map((w) => `New warning ${w.fingerprint}`)].join("\n") || "Watchlist is empty."); });
     tool("unwatch_token", "Remove a Solana token address from the watchlist.", { mint },
       async ({ mint }: { mint: string }) => { c.wl.remove(mint); return text(`Watching ${c.wl.list().length} tokens.`); });

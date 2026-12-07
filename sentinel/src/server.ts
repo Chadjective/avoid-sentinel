@@ -33,7 +33,9 @@ import { solanaChain } from "./memoOnce.js";
 import { TelegramBot } from "./telegramBot.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import { fetchHistory } from "./brief.js";
+import { fetchHistory, type WarningModelSource } from "./brief.js";
+import { loadWarningModel } from "./warningModel.js";
+import { registerModel } from "./models.js";
 import { loadStudyTokens, replay, REPLAY_RULES, SKIPPED_RULES, RUN_UP_DAYS, FOLLOW_DAYS } from "./replay.js";
 import { registerTools } from "./mcpTools.js";
 import { describeAdd, PublicWatch, type Validate } from "./publicWatch.js";
@@ -54,9 +56,17 @@ const snapshots = new SnapshotStore(s.dataDir);
 const outcomes = new Outcomes(cg);
 const telegram = telegramConfig(process.env);
 const port = Number(process.env.PORT ?? 3000);
+// Daniel's warning model: registered on Solana at start-up, shown only once registered.
+let warningModel: WarningModelSource | undefined;
+try {
+  const loaded = loadWarningModel(join(process.cwd(), "data/sentinel-warning-model.json"));
+  warningModel = { loaded, registration: () => { const m = models.list().find((x) => x.sha256 === loaded.sha256); return m ? { registeredAt: m.registeredAt, explorerUrl: m.explorerUrl } : null; } };
+} catch (e) {
+  console.error("warning model not loaded:", e instanceof Error ? e.message : e);
+}
 const botToken = process.env.TELEGRAM_BOT_TOKEN?.trim();
 const bot = botToken && process.env.SENTINEL_DISABLE_TELEGRAM_BOT !== "1"
-  ? new TelegramBot({ token: botToken, siteUrl: (process.env.SENTINEL_SITE_URL || "https://avoid-sentinel-production.up.railway.app").replace(/\/$/, ""), brief: async (mint) => attachChanges(snapshots, await buildBrief(cg, avoid, mint, { thresholds, avoidSiteUrl: s.avoidSiteUrl, repeatWinners })) })
+  ? new TelegramBot({ token: botToken, siteUrl: (process.env.SENTINEL_SITE_URL || "https://avoid-sentinel-production.up.railway.app").replace(/\/$/, ""), brief: async (mint) => attachChanges(snapshots, await buildBrief(cg, avoid, mint, { thresholds, avoidSiteUrl: s.avoidSiteUrl, repeatWinners, warningModel })) })
   : null;
 if (bot) void bot.run();
 const checkHours = Number(process.env.SENTINEL_CHECK_HOURS ?? 6);
@@ -67,6 +77,11 @@ const memoChain = s.walletSecret ? solanaChain({ rpcUrl: s.rpcUrl, cluster: s.cl
 /** Public read-only records that the Verify page on another site reads from the browser. */
 const OPEN = { "access-control-allow-origin": "*" };
 const publicWatch = new PublicWatch(wl, s.dataDir);
+if (warningModel && memoChain && process.env.SENTINEL_DISABLE_MODEL_REGISTRATION !== "1") {
+  void registerModel({ raw: warningModel.loaded.raw, dataDir: s.dataDir, chain: memoChain })
+    .then((r) => console.log(`warning model ${r.name} ${r.sha256.slice(0, 16)}…: ${r.result.action}${r.result.record.explorerUrl ? ` ${r.result.record.explorerUrl}` : ""}`))
+    .catch((e) => console.error("warning model registration failed (retried at next start):", e instanceof Error ? e.message.slice(0, 200) : e));
+}
 const study = loadStudyTokens(join(process.cwd(), "data/study-tokens.json"));
 const replayCache = new Map<string, { at: number; body: unknown }>();
 /** A visitor's token is accepted only if CoinGecko has on-chain data for it on Solana. */
@@ -130,7 +145,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     const ip = clientIp(req);
     if (!allowed(`mcp:${ip}`, 240)) return send(res, 429, { error: "Too many requests this hour." });
     const server = new McpServer({ name: "avoid-sentinel", version: "0.2.0" });
-    registerTools(server, { cg, avoid, thresholds, repeatWinners, wl, snapshots, outcomes, avoidSiteUrl: s.avoidSiteUrl, rpcUrl: s.rpcUrl },
+    registerTools(server, { cg, avoid, thresholds, repeatWinners, wl, snapshots, outcomes, avoidSiteUrl: s.avoidSiteUrl, rpcUrl: s.rpcUrl, warningModel },
       { mode: "public", publicWatch, validate: validateToken, ip, allow: (kind) => allowed(ip, kind === "brief" ? 30 : 10) });
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     res.on("close", () => { void transport.close(); void server.close(); });
@@ -183,7 +198,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     const mint = url.searchParams.get("mint") ?? "";
     if (!MINT.test(mint)) return send(res, 400, { error: "Give a Solana token address." });
     if (!allowed(clientIp(req), 30)) return send(res, 429, { error: "Too many briefs this hour. Try again later." });
-    const b = await buildBrief(cg, avoid, mint, { thresholds, avoidSiteUrl: s.avoidSiteUrl, repeatWinners });
+    const b = await buildBrief(cg, avoid, mint, { thresholds, avoidSiteUrl: s.avoidSiteUrl, repeatWinners, warningModel });
     if (!b.token.name && !b.facts.length) return send(res, 404, { error: "CoinGecko has no on-chain data for that address." });
     attachChanges(snapshots, b);
     return send(res, 200, b, { "cache-control": "private, max-age=60" });
@@ -274,7 +289,7 @@ async function scheduledCheck() {
   try {
     const expired = wl.expirePublic();
     if (expired.length) console.log(`visitor-added tokens expired: ${expired.length}`);
-    const r = await runCheck({ cg, avoid, thresholds, watchlist: wl, record: !!s.walletSecret, solana: { rpcUrl: s.rpcUrl, cluster: s.cluster, walletSecret: s.walletSecret }, avoidSiteUrl: s.avoidSiteUrl, notify: telegram ? (w) => postToTelegram(w, telegram) : undefined });
+    const r = await runCheck({ cg, avoid, thresholds, watchlist: wl, record: !!s.walletSecret, solana: { rpcUrl: s.rpcUrl, cluster: s.cluster, walletSecret: s.walletSecret }, avoidSiteUrl: s.avoidSiteUrl, notify: telegram ? (w) => postToTelegram(w, telegram) : undefined, warningModel });
     const counts = r.briefs.reduce<Record<string, number>>((m, b) => ((m[b.decision] = (m[b.decision] ?? 0) + 1), m), {});
     console.log(`check done in ${Math.round((Date.now() - started) / 1000)}s: ${JSON.stringify(counts)}; new warnings ${r.issued.length}`);
     for (const w of r.issued) console.log(`  warning ${w.fingerprint.slice(0, 16)} ${w.warning.symbol}: ${w.record?.explorerUrl ?? w.recordError ?? "not recorded"}`);

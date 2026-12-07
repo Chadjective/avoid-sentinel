@@ -12,6 +12,7 @@ import { collapsedBy, evaluateSignals, type SignalResult, type Thresholds } from
 import { avoidEventKey, avoidEventReason, pct, signalReason } from "./wording.js";
 import type { Changes, Snapshot } from "./compare.js";
 import type { RepeatWinnersClient, RepeatWinnersOut } from "./repeatWinners.js";
+import { scoreForBrief, type LoadedModel, type ModelResult } from "./warningModel.js";
 
 export type Decision = "quiet" | "brief" | "warning";
 export interface Brief {
@@ -36,6 +37,8 @@ export interface Brief {
    */
   repeatWinners: RepeatWinnersOut | null;
   priceSource: "coingecko_market_chart" | "onchain_ohlcv" | null;
+  /** Daniel's warning model, display only; null until its registration is confirmed on Solana. */
+  model?: ModelResult | null;
   receipts: Receipt[];
 }
 
@@ -53,7 +56,10 @@ async function soft<T>(p: Promise<Sourced<T>>): Promise<Sourced<T> | null> {
   try { return await p; } catch (e) { if (e instanceof HttpError && (e.status === 400 || e.status === 404)) return null; throw e; }
 }
 
-export async function buildBrief(cg: CoinGecko, avoid: AvoidClient, mint: string, opts: { thresholds: Thresholds | null; now?: () => number; avoidSiteUrl?: string; recentDays?: number; repeatWinners?: RepeatWinnersClient }): Promise<Brief> {
+/** The warning model and its Solana registration; the model is shown only once registered. */
+export interface WarningModelSource { loaded: LoadedModel; registration: () => { registeredAt: string | null; explorerUrl: string | null } | null }
+
+export async function buildBrief(cg: CoinGecko, avoid: AvoidClient, mint: string, opts: { thresholds: Thresholds | null; now?: () => number; avoidSiteUrl?: string; recentDays?: number; repeatWinners?: RepeatWinnersClient; warningModel?: WarningModelSource }): Promise<Brief> {
   const now = opts.now ?? Date.now;
   const today = dayOf(now());
   const receipts = new Map<string, Receipt>();
@@ -112,6 +118,8 @@ export async function buildBrief(cg: CoinGecko, avoid: AvoidClient, mint: string
   const priceSource: Brief["priceSource"] = hist?.source ?? null;
   const historyReceipts: Receipt[] = hist?.receipts ?? [];
   const solSeries: DailySeries = hist?.sol ?? new Map();
+  const reg = opts.warningModel?.registration() ?? null;
+  const model: ModelResult | null = hist && opts.warningModel && reg?.registeredAt ? scoreForBrief(opts.warningModel.loaded, reg, hist, today) : null;
   const hc = keep(await soft(cg.holdersChart(mint, "30")));
   const holders = hc ? fromHoldersChart((hc.data as any).data?.attributes?.token_holders_list) : null;
 
@@ -147,7 +155,7 @@ export async function buildBrief(cg: CoinGecko, avoid: AvoidClient, mint: string
 
   return {
     token: { mint, name: attr?.name ?? null, symbol: attr?.symbol ?? null, coingeckoId },
-    asOf: new Date(now()).toISOString(), facts, risks, signals, avoid: avoidOut, decision, reasonItems, reasons, traders, mainPool, changes: null, repeatWinners, priceSource,
+    asOf: new Date(now()).toISOString(), facts, risks, signals, avoid: avoidOut, decision, reasonItems, reasons, traders, mainPool, changes: null, repeatWinners, priceSource, model,
     receipts: [...receipts.values()],
   };
 }
