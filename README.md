@@ -276,6 +276,27 @@ npm test                    # unit tests (synthetic data only)
 npm run check-tokens        # live check: facts for 5 tokens traced to receipts
 ```
 
+## How we use CoinGecko
+
+Every brief is built from CoinGecko's on-chain Solana data, fetched when you ask. The warning thresholds themselves come from Long Tail Ledger's study, which is built on CoinGecko's daily prices.
+
+| CoinGecko endpoint | What it gives us |
+|---|---|
+| `/onchain/networks/solana/tokens/{token}/info` | Facts: holders, share held by the top 10 wallets, developer holding, GeckoTerminal score, mint and freeze authority. Also checks a token exists before it can be watched. |
+| `/onchain/simple/networks/solana/token_price/{addresses}` | Price and 24-hour change. |
+| `/onchain/networks/solana/tokens/{token}/pools` | Liquidity in the token's largest pool. |
+| `/onchain/networks/solana/tokens/{token}/holders_chart` | Holder-count history: the holder warning sign and the change since Sentinel last looked. |
+| `/onchain/networks/solana/tokens/{token}/top_traders` | The five largest sellers and buyers, with CoinGecko's labels. |
+| `/coins/{id}/market_chart` | Daily price history of listed tokens and of SOL: the measured warning signs, the model risk estimate, replays and the scorecard. |
+| `/onchain/networks/solana/tokens/{token}/ohlcv/day and /ohlcv/hour` | Price history of tokens that are not listed as coins; prices after each warning for the scorecard. |
+| `/onchain/wallets/{wallet}/balances` | "Watch my wallet's tokens": which tokens a connected wallet holds. The address is not stored. |
+
+- **Receipts.** Every figure links to the exact CoinGecko request, when it was made and the SHA-256 fingerprint of the response. API keys travel only in request headers, so receipts are safe to show.
+- **Fresh data.** A response is reused for 1 minute to 12 hours depending on how fast that data changes, and never after 24 hours, as CoinGecko's API terms ask.
+- **Nothing raw is published.** Raw CoinGecko responses are never committed to the repository or offered as downloads; only figures calculated from them are.
+
+Data provided by [CoinGecko](https://www.coingecko.com/en/api).
+
 ## Data and attribution
 
 Data provided by [CoinGecko](https://www.coingecko.com/en/api). Raw CoinGecko
