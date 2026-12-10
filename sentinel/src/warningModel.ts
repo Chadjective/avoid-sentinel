@@ -127,6 +127,6 @@ export function scoreForBrief(m: LoadedModel, reg: { registeredAt: string | null
   const r = modelRisk(m.model, inputs, { listed, everCollapsed: collapsedBy(hist.price, day) !== null });
   const percent = r.probability === null ? null : Math.round(r.probability * 100);
   const desc = `${inputs.age_days} days old, ${Math.round(-(inputs.from_peak_so_far ?? 0) * 100)}% below its peak, ${inputs.price_vs_sol_14d === null ? "no 14-day comparison with SOL" : `${Math.abs(Math.round(inputs.price_vs_sol_14d * 100))} points ${inputs.price_vs_sol_14d < 0 ? "behind" : "ahead of"} SOL over 14 days`}`;
-  const note = percent === null ? NOTES[r.status] : `In testing, about ${percent} in 100 tokens that looked like this (${desc}) collapsed to 10% of their peak 7 to 21 days later. Across all tokens it was about 12 in 100. Shown for information: it does not trigger warnings.`;
+  const note = percent === null ? NOTES[r.status] : `In testing, about ${percent} in 100 tokens that looked like this (${desc}) collapsed to 10% of their peak 7 to 21 days later. Across all tokens it was about 12 in 100. It can run low when the whole market is falling. Shown for information: it does not trigger warnings.`;
   return { name: m.name, version: m.model.version, sha256: m.sha256, registeredAt: reg.registeredAt, explorerUrl: reg.explorerUrl, status: r.status, percent, probability: r.probability, cutoffPercent: Math.round(m.model.cutoff * 1000) / 10, day, inputs, note };
 }

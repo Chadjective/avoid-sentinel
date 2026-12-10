@@ -46,14 +46,15 @@ warning model built by Daniel, a data scientist on the team
 history (price against SOL over 14 days, distance below the peak so far, age in
 days). In Daniel's strictest test, on held-out tokens and a later period, it
 caught 73.2% of collapses against 63.1% for the best single rule, at about
-27.7% false alarms, and its probabilities were calibrated. It never triggers a
+27.7% false alarms, and its probabilities were calibrated (held-out tokens scored at about 30%: 31% collapsed, 945 of 3,050). It can run low when collapses pick up across the market: about 30% scores collapsed 34% of the time in a later period, and in the early-2025 crash it said 15% where 25% collapsed. It never triggers a
 warning. The model file's SHA-256 is registered on Solana as
 `avoid-sentinel-model:v1:<name>:<sha256>` at startup, and the estimate is shown
 only once that registration exists. Not scored for unlisted tokens, tokens
 under 14 days old or tokens that have already collapsed. Note on the study's
 false-alarm rates: they count only tokens that never collapsed; on Daniel's
-held-out windows the peak rule fired on about 29% of windows not followed by a
-collapse.
+held-out windows the peak rule fired on about 19% of weekly checks of tokens
+that never collapsed and 32% of quiet weeks of tokens that collapsed later; live
+you cannot tell them apart, so about 29% is the realistic false-alarm rate.
 
 **Warnings on Solana.** Each warning's fingerprint (SHA-256 of the warning) is
 written to Solana with SPL Memo as `avoid-sentinel:v1:<mint>:<fingerprint>`.
